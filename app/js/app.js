@@ -33,7 +33,7 @@
   const look = m => C.cat(S, m.cat).look || 'glass';
   const art = m => ART.draw(look(m), m.color);
   // Pictures: the shop's own photos, or the drawn set (settings.pics: 'photo' = photos, drawings where none; 'drawn' = drawings for all).
-  const usesPhoto = m => !!m.photo && (/^data:/.test(m.photo) || (S && S.settings.pics) !== 'drawn');
+  const usesPhoto = m => !!m.photo && (m.pic === 'photo' || (m.pic !== 'drawn' && (/^data:/.test(m.photo) || (S && S.settings.pics) !== 'drawn')));
   const pic = m => (usesPhoto(m) ? `<img src="${esc(m.photo)}" alt="" loading="lazy" decoding="async" draggable="false">` : window.SensoIllus ? `<span class="ill">${window.SensoIllus.draw(m)}</span>` : art(m));
   const buzz = () => { try { if (navigator.vibrate) navigator.vibrate(12); } catch (_) { /* no vibration */ } };
   const unitName = u => (I.lang === 'fa' ? ({ pcs: 'دانه', kg: 'کیلو', g: 'گرام', L: 'لیتر', ml: 'ملی‌لیتر', bunch: 'دسته', pack: 'بسته' }[u] || u) : u);
@@ -468,21 +468,27 @@
     if (tab === 'wd') {
       const list = S.withdrawals.filter(e => monthDays.has(e.day)).sort((a, b) => b.at - a.at);
       const total = list.reduce((s, e) => s + e.amount, 0);
-      const byPerson = {}; for (const w of list) byPerson[w.person] = (byPerson[w.person] || 0) + w.amount;
+      const byPerson = {}; for (const w of list) if (!w.goods) byPerson[w.person] = (byPerson[w.person] || 0) + w.amount;
+      const goodsVal = list.filter(w => w.goods).reduce((a, w) => a + (w.goods.value || 0), 0);
       const people = [...new Set(S.withdrawals.map(w => w.person))];
       const tillNow = C.cashSummary(S, today(), (S.closes.find(c => c.day === today()) || {}).opening ?? S.settings.openingCash ?? 0);
       const todayOut = S.withdrawals.filter(w => w.day === today() && w.from !== 'other').reduce((a, w) => a + w.amount, 0);
       return head + `<div class="note"><p>${t('withdraw_hint')}</p></div>
-      <div class="cstats" style="margin-bottom:14px"><div><small>${t('till_now')}</small><b class="num">${M(tillNow.expected)}</b></div><div class="bad"><small>${t('taken_today')}</small><b class="num">${M(todayOut)}</b></div><div><small>${t('taken_month')}</small><b class="num">${M(total)}</b></div></div>
-      <div class="grid2"><div class="card"><h3>${t('add_withdrawal')}</h3><div class="form" style="margin-top:10px">
+      <div class="cstats c4" style="margin-bottom:14px"><div><small>${t('till_now')}</small><b class="num">${M(tillNow.expected)}</b></div><div class="bad"><small>${t('taken_today')}</small><b class="num">${M(todayOut)}</b></div><div><small>${t('taken_month')}</small><b class="num">${M(total)}</b></div><div><small>${t('goods_month')}</small><b class="num">${M(goodsVal)}</b></div></div>
+      <div class="grid2"><div class="stack"><div class="card"><h3>${t('add_withdrawal')}</h3><div class="form" style="margin-top:10px">
         <div class="two"><label class="f">${t('person')}<input id="w-person" list="w-people" autocomplete="off"><datalist id="w-people">${people.map(p => `<option value="${esc(p)}">`).join('')}</datalist></label>
         <label class="f">${t('amount')} (${esc(cur())})<input id="w-amt" inputmode="decimal" autocomplete="off"></label></div>
         <div class="two"><label class="f">${t('date')}<input type="date" id="w-day" value="${today()}"></label><label class="f">${t('reason')}<input id="w-note" list="w-reasons" autocomplete="off"><datalist id="w-reasons">${[...new Set([...t('wd_reasons').split('|'), ...S.withdrawals.map(w => w.note).filter(Boolean)])].slice(0, 20).map(r => `<option value="${esc(r)}">`).join('')}</datalist></label></div>
         <div class="f">${t('taken_from')}<div class="seg" role="group"><button data-act="wdFrom" data-id="till" aria-pressed="${U.wdFrom !== 'other'}">${t('from_till')}</button><button data-act="wdFrom" data-id="other" aria-pressed="${U.wdFrom === 'other'}">${t('from_other')}</button></div></div>
         <button class="btn go" data-act="addWithdrawal">${t('add_withdrawal')}</button></div>
         ${Object.keys(byPerson).length ? `<div class="bars" style="margin-top:18px">${Object.entries(byPerson).sort((a, b) => b[1] - a[1]).map(([p, v]) => `<div class="r"><span>${esc(p)}</span><span class="num muted">${M(v)}</span><div class="track"><i style="width:${v / total * 100}%;background:var(--stool)"></i></div></div>`).join('')}</div>` : ''}</div>
+        <div class="card"><h3>${t('take_goods')}</h3><p class="hint" style="margin:2px 0 0">${t('take_goods_hint')}</p><div class="form" style="margin-top:10px">
+          <div class="two"><label class="f">${t('person')}<input id="g-person" list="w-people" autocomplete="off"></label>
+          <label class="f">${t('what_taken')}<select id="g-what" data-change="gWhat"><option value="">—</option><optgroup label="${esc(t('nav_menu'))}">${S.menu.filter(m => m.active).sort((a, b) => itemName(a).localeCompare(itemName(b))).map(m => `<option value="menu:${esc(m.id)}">${esc(itemName(m))}</option>`).join('')}</optgroup><optgroup label="${esc(t('nav_stock'))}">${S.ings.slice().sort((a, b) => ingName(a).localeCompare(ingName(b))).map(i => `<option value="ing:${esc(i.id)}">${esc(ingName(i))} (${esc(unitName(i.unit))})</option>`).join('')}</optgroup></select></label></div>
+          <div class="two"><label class="f">${t('how_much')} <span id="g-unit" class="muted"></span><input id="g-qty" inputmode="decimal" value="${I.d(1)}"></label><label class="f">${t('reason')}<input id="g-note" list="g-reasons" autocomplete="off"><datalist id="g-reasons">${t('goods_reasons').split('|').map(r => `<option value="${esc(r)}">`).join('')}</datalist></label></div>
+          <button class="btn go" data-act="takeGoods">${t('save_taken')}</button></div></div></div>
         <div class="card"><div class="row" style="justify-content:space-between"><h3>${t('this_month')} · ${periodLabel('month', today())}</h3><b class="num">${M(total)}</b></div>
-        ${list.length ? `<div class="list" style="margin-top:12px">${list.map(w => `<div class="er"><div><b>${esc(w.person)}</b><small>${shortDay(w.day)} ${fmtTime(w.at)}${w.note ? ' · ' + esc(w.note) : ''} · ${w.from === 'other' ? t('from_other') : t('from_till')}</small></div><b class="num">${M(w.amount)}</b><button class="x" data-act="delWithdrawal" data-id="${esc(w.id)}" aria-label="${t('delete')}">×</button></div>`).join('')}</div>` : `<div style="margin-top:12px">${empty(t('no_withdrawals'), '')}</div>`}</div></div>`;
+        ${list.length ? `<div class="list" style="margin-top:12px">${list.map(w => w.goods ? `<div class="er"><div><b>${esc(w.person)} · ${I.q(w.goods.qty)} ${w.goods.unit ? esc(unitName(w.goods.unit)) + ' ' : '× '}${esc(I.lang === 'fa' ? w.goods.nameFa || w.goods.name : w.goods.name || w.goods.nameFa)}</b><small>${shortDay(w.day)} ${fmtTime(w.at)}${w.note ? ' · ' + esc(w.note) : ''} · <span class="pill info">${t('goods')}</span></small></div><b class="num">${M(w.goods.value)}</b><button class="x" data-act="delWithdrawal" data-id="${esc(w.id)}" aria-label="${t('delete')}">×</button></div>` : `<div class="er"><div><b>${esc(w.person)}</b><small>${shortDay(w.day)} ${fmtTime(w.at)}${w.note ? ' · ' + esc(w.note) : ''} · ${w.from === 'other' ? t('from_other') : t('from_till')}</small></div><b class="num">${M(w.amount)}</b><button class="x" data-act="delWithdrawal" data-id="${esc(w.id)}" aria-label="${t('delete')}">×</button></div>`).join('')}</div>` : `<div style="margin-top:12px">${empty(t('no_withdrawals'), '')}</div>`}</div></div>`;
     }
     const day = U.closeDay;
     const existing = S.closes.find(c => c.day === day);
@@ -594,7 +600,8 @@
         <label class="f">${t('colour')}<select id="e-cat-look">${ART.LOOKS.map(l => `<option>${l}</option>`).join('')}</select></label></div>
       <div class="photo-row"><span class="photo-prev${m.photo ? ' has' : ''}" id="e-photo" style="--c:${esc(m.color)}">${pic(m)}</span>
         <label class="btn sm" style="cursor:pointer">${svg('camera')}${t('choose_photo')}<input type="file" accept="image/*" data-change="itemPhoto" hidden></label>
-        <button class="btn sm quiet" data-act="rmPhoto">${t('remove_photo')}</button></div>
+        <button class="btn sm quiet" data-act="rmPhoto">${t('remove_photo')}</button>
+        <select id="e-pic" data-change="ePic" aria-label="${t('pics')}" style="max-width:190px"><option value="">${t('pic_auto')}</option><option value="photo" ${m.pic === 'photo' ? 'selected' : ''}>${t('pics_photo')}</option><option value="drawn" ${m.pic === 'drawn' ? 'selected' : ''}>${t('pics_drawn')}</option></select></div>
       <div class="colorrow"><input type="color" id="e-color" value="${esc(m.color)}" aria-label="${t('colour')}"><span class="muted">${t('colour')}</span>${m.recipe.length ? `<span class="grow"></span><span class="pill gold">${t('cost')} ${M(C.recipeCost(m, S))}</span>` : ''}</div>
       <label class="ck"><input type="checkbox" id="e-active" ${m.active ? 'checked' : ''}> ${t('show_on_sell')}</label>
       <label class="ck"><input type="checkbox" id="e-verify" ${m.verify ? 'checked' : ''}> ${t('mark_check')}</label>
@@ -623,7 +630,7 @@
   const syncEdit = () => (U.edit && U.edit.kind === 'extra' ? syncExtra() : syncItem());
   function syncItem() {
     const m = U.edit.obj, v = id => (document.getElementById(id) || {}).value ?? '';
-    Object.assign(m, { fa: v('e-fa').trim(), en: v('e-en').trim(), cat: v('e-cat'), price: v('e-price'), cost: v('e-cost'), color: v('e-color'), active: $('#e-active').checked, verify: $('#e-verify').checked });
+    Object.assign(m, { fa: v('e-fa').trim(), en: v('e-en').trim(), cat: v('e-cat'), price: v('e-price'), cost: v('e-cost'), color: v('e-color'), active: $('#e-active').checked, verify: $('#e-verify').checked, pic: v('e-pic') });
     m.recipe = m.recipe.map((l, ix) => ({ ing: v('r-ing-' + ix), qty: v('r-qty-' + ix) }));
   }
 
@@ -930,7 +937,7 @@
       return { name: `senso-daily-totals-${tag}.csv`, text: csv(rows) };
     }
     if (kind === 'expenses') return { name: `senso-expenses-${tag}.csv`, text: csv([['date', 'date_hijri', 'category', 'amount', 'paid_from', 'note'], ...S.expenses.slice().sort((a, b) => a.at - b.at).map(e => [e.day, hj(e.day), expName(e.cat), e.amount, e.method, e.note])]) };
-    if (kind === 'withdrawals') return { name: `senso-withdrawals-${tag}.csv`, text: csv([['date', 'date_hijri', 'time', 'person', 'amount', 'reason', 'taken_from'], ...S.withdrawals.slice().sort((a, b) => a.at - b.at).map(w => [w.day, hj(w.day), fmtTime(w.at), w.person, w.amount, w.note, w.from === 'other' ? 'elsewhere' : 'till'])]) };
+    if (kind === 'withdrawals') return { name: `senso-withdrawals-${tag}.csv`, text: csv([['date', 'date_hijri', 'time', 'person', 'amount', 'reason', 'taken_from'], ...S.withdrawals.slice().sort((a, b) => a.at - b.at).map(w => [w.day, hj(w.day), fmtTime(w.at), w.person, w.goods ? `${w.goods.qty} ${w.goods.unit || '×'} ${w.goods.name} (cost ${w.goods.value})` : w.amount, w.note, w.goods ? 'items' : w.from === 'other' ? 'elsewhere' : 'till'])]) };
     if (kind === 'purchases') return { name: `senso-purchases-${tag}.csv`, text: csv([['date', 'date_hijri', 'ingredient_en', 'ingredient_fa', 'quantity', 'unit', 'total_paid', 'price_per_unit', 'bought_from', 'paid'], ...S.stockLog.filter(l => l.kind === 'receive' && l.delta > 0).sort((a, b) => a.at - b.at).map(l => { const i = C.byId(S.ings, l.ing) || {}; return [l.day, hj(l.day), i.name, i.nameFa, l.delta, i.unit, l.value || 0, l.delta ? C.r2((l.value || 0) / l.delta) : '', l.supplier || l.note || '', l.paid || '']; })]) };
     if (kind === 'customers') return { name: `senso-customers-${tag}.csv`, text: csv([['name', 'phone', 'owes', 'points', 'visits', 'note'], ...S.customers.map(c => [c.name, c.phone, c.balance || 0, c.points || 0, c.visits || 0, c.note])]) };
     if (kind === 'stock') return { name: `senso-stock-${tag}.csv`, text: csv([['ingredient_en', 'ingredient_fa', 'in_stock', 'unit', 'reorder_at', 'cost_per_unit', 'value', 'supplier'], ...S.ings.map(i => [i.name, i.nameFa, i.qty, i.unit, i.min, i.cost || 0, C.r2((i.qty || 0) * (i.cost || 0)), i.supplier])]) };
@@ -1000,7 +1007,7 @@
     if (on('items')) h += head(t('pp_items')) + r.top.map(x => row(`${esc(itemName(x))}`, `${I.n(x.qty)} · ${I.n(x.amount)}`)).join('');
     if (on('cats')) h += head(t('pp_cats')) + Object.entries(r.byCat).sort((a, b) => b[1] - a[1]).map(([k, v]) => row(esc(I.pick(C.cat(S, k))), M(v))).join('');
     if (on('extras') && r.extras && r.extras.length) h += head(t('extras')) + r.extras.map(x => row(esc(itemName(x)), `${I.n(x.qty)} · ${I.n(x.amount)}`)).join('');
-    if (on('profit')) h += head(t('pp_profit')) + row(t('net_sales'), M(r.net)) + row(t('discounts'), M(r.discounts)) + row(t('voids'), `${I.n(r.voidCount)} · ${M(r.voidValue)}`) + row(t('cogs'), '−' + M(r.cogs)) + row(t('expenses'), '−' + M(r.expenses)) + row(t('waste'), '−' + M(r.waste)) + row(t('profit'), M(r.profit), 'big');
+    if (on('profit')) h += head(t('pp_profit')) + row(t('net_sales'), M(r.net)) + row(t('discounts'), M(r.discounts)) + row(t('voids'), `${I.n(r.voidCount)} · ${M(r.voidValue)}`) + row(t('cogs'), '−' + M(r.cogs)) + row(t('expenses'), '−' + M(r.expenses)) + row(t('waste'), '−' + M(r.waste)) + (r.taken ? row(t('goods_short'), '−' + M(r.taken)) : '') + row(t('profit'), M(r.profit), 'big');
     if (on('expenses')) {
       const ex = S.expenses.filter(e => set.has(e.day)).sort((a, b) => a.at - b.at);
       h += head(`${t('expenses')} · ${M(r.expenses)}`) + Object.entries(r.byExpense).sort((a, b) => b[1] - a[1]).map(([k, v]) => row(esc(expName(k)), M(v))).join('');
@@ -1008,9 +1015,10 @@
     }
     if (on('withdrawals')) {
       const wd = S.withdrawals.filter(w => set.has(w.day)).sort((a, b) => a.at - b.at);
-      const byP = {}; for (const w of wd) byP[w.person] = (byP[w.person] || 0) + w.amount;
+      const byP = {}; for (const w of wd) if (!w.goods) byP[w.person] = (byP[w.person] || 0) + w.amount;
       h += head(`${t('tab_withdrawals')} · ${M(r.withdrawals)}`) + Object.entries(byP).sort((a, b) => b[1] - a[1]).map(([p, v]) => row(esc(p), M(v))).join('');
-      if (wd.length) h += `<div class="sub-list">${wd.map(w => row(`${shortDay(w.day)} ${esc(w.person)}${w.note ? ' · ' + esc(w.note) : ''}`, I.n(w.amount), 'sm')).join('')}</div>`;
+      if (wd.length) h += `<div class="sub-list">${wd.map(w => w.goods ? row(`${shortDay(w.day)} ${esc(w.person)} · ${I.q(w.goods.qty)} ${esc(I.lang === 'fa' ? w.goods.nameFa || w.goods.name : w.goods.name)}${w.note ? ' · ' + esc(w.note) : ''}`, `(${I.n(w.goods.value)})`, 'sm') : row(`${shortDay(w.day)} ${esc(w.person)}${w.note ? ' · ' + esc(w.note) : ''}`, I.n(w.amount), 'sm')).join('')}</div>`;
+      if (r.taken) h += row(t('goods_month'), M(r.taken));
     }
     if (on('purchases')) {
       const pu = C.purchases(S, days);
@@ -1184,6 +1192,15 @@
       commit([{ store: 'withdrawals', put: { id: C.uid('wd'), at, day, person, amount, note: val('w-note').trim(), from: U.wdFrom === 'other' ? 'other' : 'till' } }], t('saved'));
     },
     wdFrom: id => { U.wdFrom = id; render(); },
+    takeGoods: async () => {
+      const person = val('g-person').trim(), what = val('g-what'), qty = C.num(val('g-qty')), note = val('g-note').trim();
+      if (!person) { $('#g-person').focus(); return; } if (!what) { $('#g-what').focus(); return; } if (!(qty > 0)) { $('#g-qty').focus(); return; } if (!note) { $('#g-note').focus(); toast(t('reason_needed'), true); return; }
+      const [type, id] = what.split(':');
+      const before = new Map(S.ings.map(i => [i.id, C.ingState(i)]));
+      await commit(C.takeGoods(S, { type, id }, qty, person, note), t('saved'));
+      const crossed = S.ings.filter(i => C.ingState(i) !== 'ok' && before.get(i.id) !== C.ingState(i));
+      if (crossed.length) toast(t('low_now', { w: crossed.map(i => ingName(i)).join('، ') }), true);
+    },
     buyMonth: id => { U.buyMonth = C.shift('month', U.buyMonth || today(), cal(), +id); render(); },
     addPurchase: async () => {
       const ing = val('pu-ing'), qty = C.num(val('pu-qty')), price = C.num(val('pu-price')), paid = val('pu-paid') || 'cash', sup = val('pu-sup').trim();
@@ -1193,7 +1210,15 @@
       if (sup) { const i = C.byId(S.ings, ing); if (i && !i.supplier) ch[0].put.supplier = sup; }
       await commit(ch, t('saved'));
     },
-    delWithdrawal: (id, el) => armed(el, () => commit([{ store: 'withdrawals', del: id }], t('deleted'))),
+    delWithdrawal: (id, el) => armed(el, () => {
+      const w = C.byId(S.withdrawals, id); const ch = [{ store: 'withdrawals', del: id }];
+      if (w && w.goods) { // put the stock back
+        const usage = w.goods.type === 'menu' ? C.usageOf([{ id: w.goods.id, qty: w.goods.qty }], S) : { [w.goods.id]: w.goods.qty };
+        for (const [ing, q] of Object.entries(usage)) { const i = C.byId(S.ings, ing); if (i) ch.push({ store: 'ings', put: { ...i, qty: C.r3((+i.qty || 0) + q) } }); }
+        S.stockLog.filter(l => l.kind === 'taken' && l.at === w.at).forEach(l => ch.push({ store: 'stockLog', del: l.id }));
+      }
+      return commit(ch, t('deleted'));
+    }),
     closeDayBtn: () => {
       const day = U.closeDay, cs = C.cashSummary(S, day, C.num(val('c-open'))), counted = val('c-count') === '' ? cs.expected : C.num(val('c-count'));
       U.closeCounted = null; U.closeOpening = null;
@@ -1442,6 +1467,8 @@
       img.src = url; el.value = '';
     },
     eCat: el => { $('#e-newcat').hidden = el.value !== '__new'; },
+    ePic: () => { syncItem(); $('#e-photo').innerHTML = pic(U.edit.obj); },
+    gWhat: el => { const [type, id] = el.value.split(':'); const i = type === 'ing' && C.byId(S.ings, id); $('#g-unit').textContent = i ? `(${unitName(i.unit)})` : ''; },
     puIng: el => { const i = C.byId(S.ings, el.value); $('#pu-unit').textContent = i ? `(${unitName(i.unit)})` : ''; },
     rIng: el => { const i = C.byId(S.ings, el.value); const u = document.getElementById('r-u-' + el.dataset.id); if (u) u.textContent = i ? unitName(i.unit) : ''; },
     restore: async el => {

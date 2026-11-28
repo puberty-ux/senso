@@ -153,3 +153,14 @@ test('customer debt ledger', () => {
   assert.equal(sum.ledger[0].balance, 260); assert.equal(sum.opening, 0);
   assert.equal(C.cashSummary(s, C.dayKey(T), 0).expected >= 200, true);
 });
+
+test('items taken from the shop lower stock but not the till', () => {
+  const s = fresh();
+  const milk0 = s.ings.find(i => i.id === 'i-milk').qty;
+  C.apply(s, C.takeGoods(s, { type: 'menu', id: 'm-banana-milk' }, 1, 'نجیب', 'Staff drink', T));
+  C.apply(s, C.takeGoods(s, { type: 'ing', id: 'i-milk' }, 2, 'نجیب', 'Home', T));
+  assert.equal(C.r3(milk0 - s.ings.find(i => i.id === 'i-milk').qty), 2.25);
+  assert.equal(s.withdrawals.length, 2);
+  assert.equal(C.cashSummary(s, C.dayKey(T), 0).withdrawals, 0);
+  assert.equal(s.stockLog.filter(l => l.kind === 'taken').length, 3);
+});

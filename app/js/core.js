@@ -271,6 +271,30 @@
     const pay = { id: C.uid('pay'), customer: custId, at: now, day: C.dayKey(now), amount: a, method: method || 'cash', note: String(note || '').slice(0, 200) };
     return [{ store: 'payments', put: pay }, { store: 'customers', put: { ...c, balance: C.r2((+c.balance || 0) - a) } }];
   };
+  /**
+   * Things taken from the shop (a staff drink, milk taken home): stock goes down at cost.
+   * what: { type: 'menu' | 'ing', id }. Recorded with the till withdrawals, worth no cash.
+   */
+  C.takeGoods = (state, what, qty, person, note, now = Date.now()) => {
+    const q = C.num(qty); if (!(q > 0) || !what) return [];
+    let usage = {}, name = '', nameFa = '', unit = '', price = 0;
+    if (what.type === 'menu') {
+      const m = C.byId(state.menu, what.id); if (!m) return [];
+      usage = C.usageOf([{ id: m.id, qty: q }], state); name = m.en; nameFa = m.fa; price = C.r2(m.price * q);
+    } else {
+      const i = C.byId(state.ings, what.id); if (!i) return [];
+      usage = { [i.id]: q }; name = i.name; nameFa = i.nameFa; unit = i.unit;
+    }
+    const changes = []; let value = 0; const day = C.dayKey(now);
+    const sim = { ...state, ings: state.ings.map(i => ({ ...i })) };
+    for (const [ing, u] of Object.entries(usage)) {
+      const ch = C.adjustStock(sim, ing, -u, 'taken', { note: `${person}${note ? ' · ' + note : ''}` }, now);
+      C.apply(sim, ch); changes.push(...ch); value += ch[1].put.value || 0;
+    }
+    changes.push({ store: 'withdrawals', put: { id: C.uid('wd'), at: now, day, person: String(person || '').slice(0, 60), amount: 0, from: 'goods', note: String(note || '').slice(0, 200),
+      goods: { type: what.type, id: what.id, name, nameFa, unit, qty: C.r3(q), value: C.r2(value), price } } });
+    return changes;
+  };
   /** Debt from before the app, or given outside a sale: raises what the customer owes. */
   C.addDebt = (state, custId, amount, note, now = Date.now()) => {
     const c = C.byId(state.customers, custId); const a = C.r2(C.num(amount));
@@ -376,7 +400,8 @@
     r.waste = sum(state.stockLog.filter(l => set.has(l.day) && l.kind === 'waste'), l => l.value);
     r.avg = r.orders ? r.net / r.orders : 0;
     r.grossProfit = r.net - r.tax - r.cogs;
-    r.profit = r.grossProfit - r.expenses - r.waste;
+    r.taken = sum(state.stockLog.filter(l => set.has(l.day) && l.kind === 'taken'), l => l.value);
+    r.profit = r.grossProfit - r.expenses - r.waste - r.taken;
     return r;
   };
 

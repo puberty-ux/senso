@@ -727,3 +727,4 @@ legend{color:var(--muted);font-size:13.5px;padding:0 6px}
 .photo-prev .ill svg{width:64px;height:64px}
 @media (max-width:420px){.art.photo .ill svg{width:104px;height:104px}}
 @media (max-width:860px){.rail .mark.brand-box{display:none}}
+.cstats.c4{grid-template-columns:repeat(4,minmax(0,1fr))}@media (max-width:760px){.cstats.c4{grid-template-columns:repeat(2,minmax(0,1fr))}}
