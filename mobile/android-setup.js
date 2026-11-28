@@ -16,6 +16,9 @@ android {
             keyAlias "senso"
             keyPassword System.getenv("SENSO_KS_PASS")
             storeType "pkcs12"
+            enableV1Signing true
+            enableV2Signing true
+            enableV3Signing true
         }
     }
     buildTypes {
@@ -37,6 +40,9 @@ const perms = [
 xml = xml.replace('</manifest>', `    ${perms.join('\n    ')}\n</manifest>`);
 if (!xml.includes('requestLegacyExternalStorage')) xml = xml.replace('<application', '<application android:requestLegacyExternalStorage="true"');
 fs.writeFileSync(mf, xml);
+// Android 7.0 or newer: some phones refuse to install packages that still claim Android 5 support.
+const vars = path.join(__dirname, 'android', 'variables.gradle');
+if (fs.existsSync(vars)) fs.writeFileSync(vars, fs.readFileSync(vars, 'utf8').replace(/minSdkVersion\s*=\s*\d+/, 'minSdkVersion = 24'));
 // Folder and file pickers for backups (SensoFilesPlugin) and the activity that registers it.
 const javaDir = path.join(app, 'src', 'main', 'java', 'af', 'sensobar', 'pos');
 fs.mkdirSync(javaDir, { recursive: true });
