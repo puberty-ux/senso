@@ -2,12 +2,17 @@ package af.sensobar.pos;
 
 import android.app.Activity;
 import android.content.ContentResolver;
+import android.content.Context;
 import android.content.Intent;
 import android.database.Cursor;
 import android.net.Uri;
 import android.provider.DocumentsContract;
 import android.provider.DocumentsContract.Document;
+import android.print.PrintAttributes;
+import android.print.PrintDocumentAdapter;
+import android.print.PrintManager;
 import android.provider.OpenableColumns;
+import android.webkit.WebView;
 import androidx.activity.result.ActivityResult;
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
@@ -23,7 +28,9 @@ import java.nio.charset.StandardCharsets;
 
 /**
  * Lets Senso Bar save backups where the owner chooses (phone storage, SD card,
- * USB drive, Google Drive...) using Android's own file pickers.
+ * USB drive, Google Drive...) using Android's own file pickers, and print the
+ * designed receipt through Android's print screen (any installed print service,
+ * e.g. a Bluetooth or Wi-Fi receipt printer's app).
  */
 @CapacitorPlugin(name = "SensoFiles")
 public class SensoFilesPlugin extends Plugin {
@@ -256,5 +263,29 @@ public class SensoFilesPlugin extends Plugin {
         } catch (Exception e) {
             call.reject(String.valueOf(e.getMessage()), "read_failed", e);
         }
+    }
+
+    // ---- print the receipt shown in #print-area (the page's print styles hide everything else) ----
+    @PluginMethod
+    public void print(PluginCall call) {
+        final String name = call.getString("name", "Senso Bar");
+        final int w = Math.max(40, Math.min(120, call.getInt("widthMm", 80)));
+        final int h = Math.max(40, Math.min(2000, call.getInt("heightMm", 200)));
+        getActivity().runOnUiThread(() -> {
+            try {
+                PrintManager pm = (PrintManager) getContext().getSystemService(Context.PRINT_SERVICE);
+                WebView wv = getBridge().getWebView();
+                PrintDocumentAdapter adapter = wv.createPrintDocumentAdapter(name);
+                int mw = Math.round(w * 1000f / 25.4f), mh = Math.round(h * 1000f / 25.4f);
+                PrintAttributes attrs = new PrintAttributes.Builder()
+                    .setMediaSize(new PrintAttributes.MediaSize("senso_" + w + "_" + h, w + " mm receipt", mw, mh))
+                    .setMinMargins(PrintAttributes.Margins.NO_MARGINS)
+                    .build();
+                pm.print(name, adapter, attrs);
+                call.resolve();
+            } catch (Exception e) {
+                call.reject(String.valueOf(e.getMessage()), "print_failed", e);
+            }
+        });
     }
 }

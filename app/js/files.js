@@ -134,6 +134,9 @@
     if (F.kind === 'android' && P.Share) return P.Share.share({ title, text, dialogTitle: title });
     try { await navigator.clipboard.writeText(text); } catch (_) { /* ignore */ }
   };
+  /** Android: print the receipt in #print-area through the system print screen. */
+  F.canPrint = !!SF;
+  F.print = opts => SF.print(opts);
   F.canOpenFolder = F.kind === 'win' && !!(nat && nat.openFolder);
   F.openFolder = folder => nat.openFolder(ok(folder));
 

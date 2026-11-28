@@ -38,7 +38,8 @@ Every push to `main` builds new Windows and Android downloads automatically (Git
 | **Stock** · گدام | Ingredient amounts that sales draw down. Receive stock (optionally recorded as an expense), log waste, count. |
 | **Buy** · خرید | What's running low, plus a shopping list to copy and send. |
 | **Make** · تهیه | Check whether there's enough to make a batch, and the day's prep list. |
-| **Backup** · پشتیبان | Save a backup now, automatic daily backups, the list of saved backups to restore or send, restore from a file, and Excel (CSV) exports: orders, items sold, daily totals, expenses, withdrawals, customers, stock, menu. |
+| **Backup** · پشتیبان | Choose where backups go (another drive, a flash drive, an SD card), save a backup now or a copy anywhere, automatic daily backups, restore any backup after seeing what's in it (a safety copy of the current data is kept first), and Excel (CSV) exports: orders, items sold, daily totals, expenses, withdrawals, customers, stock, menu. |
+| **Receipt design** · طرح رسید | Six receipt designs for thermal printers, then every part can be shown, hidden, moved, resized, aligned and given its own font; add your own text, lines, space and a logo. Opened from Settings. |
 | **Settings** · تنظیمات | Language, calendar, Persian or Western digits, light/dark, shop and receipt details, 58/80 mm paper, tax, loyalty, owner PIN, backup and restore. |
 
 An **owner PIN** (optional) locks Reports, Money, Settings and voiding orders.
@@ -52,10 +53,14 @@ An **owner PIN** (optional) locks Reports, Money, Settings and voiding orders.
 
 ## Your data
 
-Data lives only on the device where it was entered (Windows and each phone keep separate records). The Windows and Android apps save a backup every day and keep the last 30:
+Data lives only on the device where it was entered (Windows and each phone keep separate records). The Windows and Android apps save a backup every day and keep the last 30. Backups you save yourself are never deleted by the app, and a safety copy is saved before every restore or erase.
+
+By default they go to:
 
 - Windows: `Documents › Senso Bar › Backups` (exports in `Documents › Senso Bar › Exports`)
 - Android: `Documents › SensoBar › Backups` (exports in `Documents › SensoBar › Exports`)
+
+To use another place, open **Backup › Choose folder**.
 
 On Android, **Send backup** shares the file to WhatsApp, Telegram, Google Drive or a computer. Restore any backup from the Backup screen.
 
@@ -84,6 +89,8 @@ Or open `app/index.html` directly in Chrome or Edge.
 | `app/js/seed.js` | The starting menu and ingredients |
 | `app/css/app.css` | Look and layout (right-to-left aware) |
 | `app/js/files.js` | Saving backups and exports on Windows, Android and in the browser |
+| `app/js/receipt.js` | Receipt designs and the parts the receipt editor works with |
+| `mobile/native/` | Android code: choosing folders and files, printing receipts |
 | `electron/` | Windows wrapper: printing, file saving, daily backups |
 | `mobile/` | Android app (Capacitor): `build.sh` makes the APK; `senso-release.p12` signs it so updates install over each other |
 | `.github/workflows/` | Builds the Windows `.exe` and the phone app |

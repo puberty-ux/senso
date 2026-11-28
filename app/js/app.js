@@ -91,6 +91,7 @@
   const NAV = [
     ['sell', 'nav_sell', true], ['orders', 'nav_orders', true], ['reports', 'nav_reports', true, true], ['money', 'nav_money', true, true],
     ['customers', 'nav_customers'], ['menu', 'nav_menu'], ['stock', 'nav_stock'], ['buy', 'nav_buy'], ['make', 'nav_make'], ['backup', 'nav_backup'], ['settings', 'nav_settings', false, true],
+    ['receipt', 'nav_receipt', false, true, true], // opened from Settings, not shown in the menu
   ];
   const narrow = () => matchMedia('(max-width:860px)').matches;
   const isLocked = tab => !!S.settings.ownerPin && !U.unlocked && NAV.some(n => n[0] === tab && n[3]);
@@ -153,8 +154,8 @@
     if (!S) return;
     const a = document.activeElement, aid = a && a.id, sel = a && typeof a.selectionStart === 'number' ? a.selectionStart : null;
     const low = C.lowIngs(S).length;
-    $('#nav').innerHTML = NAV.map(([k, lbl, primary, locked]) => `<button class="nv${primary ? '' : ' secondary'}" data-act="tab" data-id="${k}" ${U.tab === k ? 'aria-current="page"' : ''}>${svg(k)}${t(lbl)}${k === 'buy' && low ? `<span class="badge">${I.n(low)}</span>` : ''}${locked && isLocked(k) ? `<svg class="lock" viewBox="0 0 24 24">${ICON.lock}</svg>` : ''}</button>`).join('')
-      + `<button class="nv more${['customers', 'menu', 'stock', 'buy', 'make', 'backup', 'settings'].includes(U.tab) ? '" aria-current="page' : ''}" data-act="more">${svg('more')}${t('nav_more')}${low ? `<span class="badge">${I.n(low)}</span>` : ''}</button>`;
+    $('#nav').innerHTML = NAV.filter(n => !n[4]).map(([k, lbl, primary, locked]) => `<button class="nv${primary ? '' : ' secondary'}" data-act="tab" data-id="${k}" ${U.tab === k || (k === 'settings' && U.tab === 'receipt') ? 'aria-current="page"' : ''}>${svg(k)}${t(lbl)}${k === 'buy' && low ? `<span class="badge">${I.n(low)}</span>` : ''}${locked && isLocked(k) ? `<svg class="lock" viewBox="0 0 24 24">${ICON.lock}</svg>` : ''}</button>`).join('')
+      + `<button class="nv more${['customers', 'menu', 'stock', 'buy', 'make', 'backup', 'settings', 'receipt'].includes(U.tab) ? '" aria-current="page' : ''}" data-act="more">${svg('more')}${t('nav_more')}${low ? `<span class="badge">${I.n(low)}</span>` : ''}</button>`;
     const langLbl = I.lang === 'fa' ? 'EN' : 'دری';
     $('#lang-btn').textContent = langLbl; $('#lang-btn-m').textContent = langLbl;
     $('#mname').textContent = I.lang === 'fa' ? (S.settings.shop.fa || S.settings.shop.name) : S.settings.shop.name;
@@ -654,8 +655,65 @@
       <label class="f">${t('opening_cash')}<input id="st-open" inputmode="decimal" value="${esc(I.d(s.openingCash || 0))}"></label>
       <label class="f">${t('owner_pin')}<input id="st-pin" inputmode="numeric" type="password" autocomplete="new-password" value="${esc(s.ownerPin)}" maxlength="8"></label><p class="hint">${t('pin_hint')}</p>
       <button class="btn go" data-act="saveMore">${t('save')}</button></div></div>
+    <div class="card"><h3>${t('nav_receipt')}</h3><p class="hint">${t('rc_card_hint')}</p><button class="btn go" data-act="tab" data-id="receipt">${svg('print')}${t('rc_open')}</button></div>
     <div class="card"><h3>${t('data')}</h3><p class="hint">${t('backup_hint')}</p><button class="btn go" data-act="tab" data-id="backup">${svg('backup')}${t('nav_backup')}</button>
       <p class="hint" style="margin-top:12px">Senso Bar 2.2 · ${FS.kind === 'win' ? 'Windows' : FS.kind === 'android' ? 'Android' : 'Web'}</p></div></div></div>`;
+  };
+
+  /* ---------- RECEIPT DESIGN ---------- */
+  const rcGet = () => RC.get(S.settings);
+  const rcSave = mut => { const r = JSON.parse(JSON.stringify(rcGet())); mut(r); return setSettings({ receipt: r }); };
+  const rcBlock = (r, id) => r.blocks.find(b => b.id === id);
+  let rcTextT;
+  V.receipt = () => {
+    if (!S.settings.receipt || !Array.isArray(S.settings.receipt.blocks)) { // keep the part ids stable from now on
+      const ch = [{ store: 'settings', put: { ...S.settings, receipt: rcGet() } }]; C.apply(S, ch); if (db) C.save(db, ch).catch(() => {});
+    }
+    const r = rcGet(), P = RC.PRESETS[r.preset] || RC.PRESETS.simple, smp = sampleOrder();
+    const nm = a => a[I.lang === 'fa' ? 1 : 0];
+    const rtl = r.lang !== 'en';
+    const alignOpts = [['', t('rc_default')], ['start', rtl ? t('al_right') : t('al_left')], ['center', t('al_center')], ['end', rtl ? t('al_left') : t('al_right')]];
+    const fontSel = (id, cur_, def) => `<select data-change="rcFont" data-id="${id}" id="rcf-${id}"><option value="">${t('rc_default')}${def ? ` (${esc(def)})` : ''}</option>${RC.FONTS.map(([f, lf]) => `<option value="${esc(f)}" ${cur_ === f ? 'selected' : ''} style="font-family:'${esc(f)}'">${I.lang === 'fa' ? esc(lf) : esc(f)}</option>`).join('')}</select>`;
+    const custom = b => RC.CUSTOM.includes(b.type);
+    const opts = b => {
+      const o = [];
+      if (b.type === 'text') o.push(`<label class="f">${t('rc_text')}<textarea id="rct-${b.id}" data-bind="rcText" data-id="${b.id}" rows="3" placeholder="${esc(t('rc_text_ph'))}">${esc(b.text || '')}</textarea></label>`);
+      if (b.type === 'image') o.push(`<div class="actions"><label class="btn" style="cursor:pointer">${svg('camera')}${t('rc_pic_choose')}<input type="file" accept="image/*" data-change="rcImg" data-id="${b.id}" hidden></label></div><p class="hint">${t('rc_pic_hint')}</p>
+        <label class="f">${t('rc_width')} · ${I.n(+b.w || 50)}%<input type="range" min="15" max="100" step="5" value="${+b.w || 50}" data-change="rcNum" data-id="${b.id}:w"></label>`);
+      if (b.type === 'divider') o.push(`<div class="f">${t('rc_line_style')}<div class="chips" style="flex-wrap:wrap">${RC.DIVIDERS.map(d => `<button class="chip" data-act="rcSet" data-id="${b.id}:style:${d}" aria-pressed="${(b.style || P.divider) === d}">${t('dv_' + d)}</button>`).join('')}</div></div>`);
+      if (b.type === 'spacer') o.push(`<label class="f">${t('rc_height')} · ${I.n(+b.h || 12)}<input type="range" min="4" max="60" step="2" value="${+b.h || 12}" data-change="rcNum" data-id="${b.id}:h"></label>`);
+      if (b.type === 'items') o.push(`<label class="ck"><input type="checkbox" data-act="rcFlag" data-id="${b.id}:en" ${b.en !== false ? 'checked' : ''}> ${t('rc_show_en')}</label><label class="ck"><input type="checkbox" data-act="rcFlag" data-id="${b.id}:unit" ${b.unit !== false ? 'checked' : ''}> ${t('rc_show_unit')}</label>`);
+      if (!['divider', 'spacer'].includes(b.type)) {
+        o.push(`<div class="f">${t('rc_align')}<div class="seg">${alignOpts.map(([v, l]) => `<button data-act="rcSet" data-id="${b.id}:align:${v}" aria-pressed="${(b.align || '') === v}">${l}</button>`).join('')}</div></div>`);
+        if (b.type !== 'image') o.push(`<div class="two"><div class="f">${t('rc_part_size')}<div class="seg"><button data-act="rcSize" data-id="${b.id}:-" aria-label="−">A−</button><button aria-pressed="false" disabled>${I.n(Math.round((+b.size || 1) * 100))}%</button><button data-act="rcSize" data-id="${b.id}:+" aria-label="+">A+</button></div></div>
+          <label class="f">${t('rc_font')}${fontSel(b.id, b.font || '', '')}</label></div>
+          <label class="ck"><input type="checkbox" data-act="rcFlag" data-id="${b.id}:bold" ${b.bold ? 'checked' : ''}> ${t('rc_bold')}</label>`);
+      }
+      if (custom(b)) o.push(`<div><button class="btn danger quiet sm" data-act="rcDel" data-id="${b.id}">${t('delete')}</button></div>`);
+      return o.join('');
+    };
+    const label = b => t('blk_' + b.type) + (b.type === 'text' && b.text ? ` · ${esc(b.text.split('\n')[0].slice(0, 24))}` : '');
+    const blocks = r.blocks.map((b, i) => `<div class="blk${b.on === false ? ' off' : ''}${U.rcMoved === b.id ? ' moved' : ''}">
+      <div class="blk-h"><button class="icon-btn" data-act="rcOn" data-id="${b.id}" aria-pressed="${b.on !== false}" aria-label="${t('rc_show')}">${b.on === false ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18M10.6 6.1A9.6 9.6 0 0 1 12 6c5 0 9 6 9 6a17 17 0 0 1-3 3.4M6.5 7.6C4.3 9.2 3 12 3 12s4 6 9 6a8.6 8.6 0 0 0 4-1"/></svg>' : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12s4-6 9-6 9 6 9 6-4 6-9 6-9-6-9-6z"/><circle cx="12" cy="12" r="2.6"/></svg>'}</button>
+        <b>${label(b)}</b>
+        <span class="row"><button class="icon-btn" data-act="rcMove" data-id="${b.id}:-1" aria-label="${t('rc_up')}" ${i === 0 ? 'disabled' : ''}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button><button class="icon-btn" data-act="rcMove" data-id="${b.id}:1" aria-label="${t('rc_down')}" ${i === r.blocks.length - 1 ? 'disabled' : ''}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6"/></svg></button><button class="icon-btn" data-act="rcOpen" data-id="${b.id}" aria-pressed="${U.rcOpen === b.id}" aria-label="${t('rc_more')}">${svg('settings')}</button></span></div>
+      ${U.rcOpen === b.id ? `<div class="blk-o">${opts(b)}</div>` : ''}</div>`).join('');
+    U.rcMoved = null;
+    return `<div class="head"><div><h1>${t('nav_receipt')}</h1><p class="sub">${t('rc_sub')}</p></div><div class="actions"><button class="btn" data-act="tab" data-id="settings">${svg('prev')}${t('nav_settings')}</button><button class="btn go" data-act="rcTest">${svg('print')}${t('rc_test')}</button></div></div>
+    <div class="rce"><div class="stack">
+      <div class="card"><h3>${t('rc_designs')}</h3><div class="presets">${Object.entries(RC.PRESETS).map(([k, p]) => `<button data-act="rcPreset" data-id="${k}" aria-pressed="${r.preset === k}" style="font-family:'${esc(p.display)}',var(--font, sans-serif)">${nm(p.name)}<small>${esc(p.display)}</small></button>`).join('')}</div></div>
+      <div class="card"><h3>${t('rc_whole')}</h3><div class="form" style="margin-top:10px">
+        <div class="f">${t('paper')}${seg('rcPaper', String(+S.settings.paper || 80), [['80', '80 mm'], ['58', '58 mm']])}</div>
+        <div class="f">${t('rc_lang')}${seg('rcLang', r.lang, [['both', t('rc_both')], ['fa', t('rc_fa_only')], ['en', t('rc_en_only')]])}</div>
+        <div class="three"><label class="f">${t('rc_body_font')}${fontSel('body', r.body, P.body)}</label><label class="f">${t('rc_head_font')}${fontSel('display', r.display, P.display)}</label><label class="f">${t('rc_en_font')}${fontSel('latin', r.latin, P.latin)}</label></div>
+        <div class="two"><label class="f">${t('rc_size')} · ${I.q(r.base)}<input type="range" min="10" max="16" step="0.5" value="${r.base}" data-change="rcNum" data-id="g:base"></label>
+          <label class="f">${t('rc_lh')} · ${I.q(r.lh)}<input type="range" min="1.2" max="2" step="0.05" value="${r.lh}" data-change="rcNum" data-id="g:lh"></label></div>
+      </div></div>
+      <div class="card"><h3>${t('rc_parts')}</h3><div class="blks">${blocks}</div>
+        <div class="rc-add">${['text', 'divider', 'spacer', 'image'].map(k => `<button class="btn sm" data-act="rcAdd" data-id="${k}">+ ${t('blk_' + k)}</button>`).join('')}</div></div>
+      <div class="card"><button class="btn danger quiet" data-act="rcReset">${t('rc_reset')}</button><p class="hint" style="margin-top:6px">${t('rc_reset_hint')}</p></div>
+    </div>
+    <div class="rce-prev card"><h3>${smp.real ? t('rc_prev_last') : t('rc_prev_sample')}</h3><div class="preview-r" style="margin-top:10px">${receiptHTML(smp.o)}</div></div></div>`;
   };
 
   /* ---------- BACKUP & EXPORT ---------- */
@@ -777,23 +835,33 @@
   }
 
   /* ---------- receipts and printing ---------- */
+  const RC = window.SensoReceipt;
+  const payIn = (id, lang) => { const p = S.settings.payMethods.find(x => x.id === id); return p ? (lang === 'fa' ? p.fa || p.en : p.en || p.fa) || id : id; };
   function receiptHTML(o) {
-    const s = S.settings, sh = s.shop, cust = o.customer && C.byId(S.customers, o.customer);
-    return `<div class="rc" style="--pw:${+s.paper || 80}mm"><div class="c"><div class="nm">${esc(sh.name)}</div><div class="fa">${esc(sh.fa)}${sh.tagline ? ' · ' + esc(sh.tagline) : ''}</div><div class="sm">${esc(sh.phone)}${sh.insta ? ' · ' + esc(sh.insta) : ''}</div>${sh.address ? `<div class="sm">${esc(sh.address)}</div>` : ''}</div>
-      <div class="cut"></div><div class="r"><b>#${I.n(o.no)}</b><span>${esc(o.table)} ${t(o.service === 'take' ? 'take' : o.service === 'delivery' ? 'delivery' : 'dine')}</span></div><div class="r sm"><span>${fmtDay(o.day)}</span><span>${fmtTime(o.at)}</span></div>
-      ${cust ? `<div class="r sm"><span>${t('customer')}</span><span>${esc(cust.name)}</span></div>` : ''}${o.status === 'void' ? '<div class="void">VOID · باطل</div>' : ''}
-      <div class="cut"></div>${o.items.map(i => `<div class="r"><span class="fa">${esc(i.fa)}</span><span>${I.n(i.qty * i.price)}</span></div><div class="r sm"><span>${esc(i.en)}</span><span>${I.n(i.qty)} × ${I.n(i.price)}</span></div>`).join('')}
-      <div class="cut"></div>${o.discount || o.pointsValue || o.tax ? `<div class="r"><span>${t('subtotal')}</span><span>${I.n(o.sub)}</span></div>` : ''}${o.discount ? `<div class="r"><span>${t('discount')}</span><span>−${I.n(o.discount)}</span></div>` : ''}${o.pointsValue ? `<div class="r"><span>${t('points_disc')}</span><span>−${I.n(o.pointsValue)}</span></div>` : ''}${o.tax ? `<div class="r"><span>${t('tax')}</span><span>${I.n(o.tax)}</span></div>` : ''}
-      <div class="r big"><span>${t('total')}</span><span>${M(o.total)}</span></div><div class="r sm"><span>${t('pay_by')}</span><span>${esc(payName(o.pay))}</span></div>
-      ${o.received ? `<div class="r sm"><span>${t('received')}</span><span>${I.n(o.received)}</span></div><div class="r sm"><span>${t('change')}</span><span>${I.n(o.change)}</span></div>` : ''}
-      ${cust && (o.pointsEarned || cust.balance) ? `<div class="r sm"><span>${t('points')}</span><span>+${I.n(o.pointsEarned)} → ${I.n(cust.points)}</span></div>${cust.balance > 0 ? `<div class="r sm"><span>${t('owes')}</span><span>${M(cust.balance)}</span></div>` : ''}` : ''}
-      ${o.note ? `<div class="sm" style="margin-top:6px">${t('note')}: ${esc(o.note)}</div>` : ''}<div class="cut"></div><div class="c sm">${esc(sh.footer)}</div></div>`;
+    const s = S.settings;
+    return RC.render({
+      settings: s, order: o, customer: o.customer && C.byId(S.customers, o.customer), esc, n: I.n, money: M, paper: +s.paper || 80,
+      day: fmtDay(o.day), time: fmtTime(o.at), payFa: id => payIn(id, 'fa'), payEn: id => payIn(id, 'en'),
+    });
+  }
+  /** The last real order, or a made-up one, to preview receipt designs with. */
+  function sampleOrder() {
+    for (let i = S.orders.length - 1; i >= 0; i--) if (S.orders[i].status !== 'void' && S.orders[i].items && S.orders[i].items.length) return { o: S.orders[i], real: true };
+    const pick = [['m-shake-oreo', 2], ['m-mojito', 1], ['m-waffle-senso', 1]].map(([id, qty]) => { const m = C.byId(S.menu, id) || S.menu[0]; return m && { id: m.id, fa: m.fa, en: m.en, price: m.price, qty }; }).filter(Boolean);
+    const sub = pick.reduce((a, i) => a + i.qty * i.price, 0), received = Math.ceil(sub / 100) * 100;
+    return { o: { no: 128, at: Date.now(), day: today(), service: 'dine', table: I.lang === 'fa' ? 'میز ۴' : 'Table 4', items: pick, sub, total: sub, discount: 0, tax: 0, pay: 'cash', received, change: received - sub, status: 'done', note: '' }, real: false };
   }
   async function printHTML(html) {
     const w = +S.settings.paper || 80;
     $('#print-area').innerHTML = `<style>@page{size:${w}mm auto;margin:0}#print-area .rc{width:${w}mm;box-shadow:none;margin:0;max-width:none}</style>${html}`;
     try {
       if (native && native.print) await native.print({ silent: !!S.settings.silentPrint });
+      else if (FS.kind === 'android' && FS.canPrint) {
+        const probe = document.createElement('div'); probe.style.cssText = `position:absolute;left:-9999px;top:0;width:${w}mm`; probe.innerHTML = html; document.body.appendChild(probe);
+        const hMm = Math.ceil(probe.firstElementChild.getBoundingClientRect().height * 25.4 / 96) + 6; probe.remove();
+        try { await FS.print({ name: S.settings.shop.name || 'Senso Bar', widthMm: w, heightMm: hMm }); }
+        catch (e) { console.warn(e); await FS.shareText($('#print-area').innerText, t('print_receipt')); }
+      }
       else if (FS.kind === 'android') { const tx = $('#print-area').innerText; await FS.shareText(tx, t('print_receipt')); }
       else window.print();
     } catch (e) { toast(String(e && e.message || e), true); }
@@ -1057,6 +1125,19 @@
     saveMore: () => setSettings({ pointsPer100: Math.max(0, C.num(val('st-pp'))), pointValue: Math.max(0, C.num(val('st-pv'))), openingCash: Math.max(0, C.num(val('st-open'))), ownerPin: C.ascii(val('st-pin')).replace(/\D/g, '').slice(0, 8) }, t('saved')).then(() => { U.unlocked = true; }),
     lockNow: () => { U.unlocked = false; go('sell'); },
     backup: () => ACT.backupNow(),
+    rcPreset: id => rcSave(r => { r.preset = id; r.body = ''; r.display = ''; r.latin = ''; r.blocks.forEach(b => { b.font = ''; if (b.type === 'divider') delete b.style; }); }),
+    rcLang: id => rcSave(r => { r.lang = id; }),
+    rcPaper: id => setSettings({ paper: +id || 80 }),
+    rcOn: id => rcSave(r => { const b = rcBlock(r, id); if (b) b.on = b.on === false; }),
+    rcOpen: id => { U.rcOpen = U.rcOpen === id ? null : id; render(); },
+    rcMove: id => rcSave(r => { const [bid, d] = id.split(':'); const i = r.blocks.findIndex(b => b.id === bid), j = i + +d; if (i < 0 || j < 0 || j >= r.blocks.length) return; const [b] = r.blocks.splice(i, 1); r.blocks.splice(j, 0, b); U.rcMoved = bid; }),
+    rcSet: id => rcSave(r => { const [bid, key, v] = id.split(':'); const b = rcBlock(r, bid); if (b && ['align', 'style'].includes(key)) b[key] = v || ''; }),
+    rcFlag: (id, el) => rcSave(r => { const [bid, key] = id.split(':'); const b = rcBlock(r, bid); if (b && ['en', 'unit', 'bold'].includes(key)) b[key] = !!el.checked; }),
+    rcSize: id => rcSave(r => { const [bid, d] = id.split(':'); const b = rcBlock(r, bid); if (b) b.size = Math.round(Math.max(0.6, Math.min(2.4, (+b.size || 1) + (d === '+' ? 0.1 : -0.1))) * 10) / 10; }),
+    rcAdd: id => rcSave(r => { if (!RC.CUSTOM.includes(id)) return; const b = RC.block(id, id === 'spacer' ? { h: 14 } : id === 'image' ? { w: 50 } : {}); const at = r.blocks.findIndex(x => x.type === 'footer'); r.blocks.splice(at < 0 ? r.blocks.length : at, 0, b); U.rcOpen = b.id; U.rcMoved = b.id; }),
+    rcDel: id => rcSave(r => { r.blocks = r.blocks.filter(b => b.id !== id); }),
+    rcReset: (id, el) => armed(el, () => rcSave(r => { Object.assign(r, RC.defaults(r.preset)); U.rcOpen = null; })),
+    rcTest: () => printHTML(receiptHTML(sampleOrder().o)),
     backupNow: async () => { const w = await saveFile(BK.manual(), C.exportJSON(S), 'application/json', 'Backups'); if (w) { markBackup(); loadBackups(); } },
     saveCopy: async () => {
       try { const w = await FS.saveAs(BK.manual(), C.exportJSON(S), 'application/json', t('save_copy')); if (w) { markBackup(); toast(t('saved_to', { w })); render(); } }
@@ -1111,6 +1192,10 @@
       document.querySelectorAll('#tk-change').forEach(x => { x.hidden = !(r > 0); x.lastElementChild.textContent = M(r - p.total); });
     },
     closeOpening: el => { U.closeOpening = C.num(el.value); render(); }, closeCounted: el => { U.closeCounted = el.value; render(); },
+    rcText: el => {
+      const id = el.dataset.id; clearTimeout(rcTextT);
+      rcTextT = setTimeout(() => rcSave(r => { const b = rcBlock(r, id); if (b) b.text = el.value.slice(0, 600); }), 350);
+    },
     pickQ: el => { const q = el.value.trim().toLowerCase(); $('#pk-list').innerHTML = pickRows(S.customers.filter(c => !q || (c.name || '').toLowerCase().includes(q) || (c.phone || '').includes(q))); },
   };
   const CHANGE = {
@@ -1125,6 +1210,27 @@
         cv.getContext('2d').drawImage(img, (img.naturalWidth - s0) / 2, (img.naturalHeight - s0) / 2, s0, s0, 0, 0, n, n);
         U.edit.obj.photo = cv.toDataURL('image/jpeg', 0.82); URL.revokeObjectURL(url);
         $('#e-photo').innerHTML = pic(U.edit.obj);
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); toast(t('save_failed'), true); };
+      img.src = url; el.value = '';
+    },
+    rcFont: el => rcSave(r => { const id = el.dataset.id, v = RC.FONTS.some(f => f[0] === el.value) ? el.value : ''; if (['body', 'display', 'latin'].includes(id)) r[id] = v; else { const b = rcBlock(r, id); if (b) b.font = v; } }),
+    rcNum: el => rcSave(r => {
+      const [bid, key] = el.dataset.id.split(':'), v = +el.value;
+      if (bid === 'g') { if (key === 'base') r.base = Math.max(10, Math.min(16, v)); if (key === 'lh') r.lh = Math.max(1.2, Math.min(2, v)); return; }
+      const b = rcBlock(r, bid); if (b && (key === 'h' || key === 'w')) b[key] = v;
+    }),
+    rcImg: el => {
+      const f = el.files && el.files[0], id = el.dataset.id; if (!f) return;
+      const img = new Image(), url = URL.createObjectURL(f);
+      img.onload = () => {
+        const w = Math.min(384, img.naturalWidth), h = Math.round(img.naturalHeight * w / img.naturalWidth);
+        const cv = document.createElement('canvas'); cv.width = w; cv.height = h; const g = cv.getContext('2d');
+        g.fillStyle = '#fff'; g.fillRect(0, 0, w, h); g.drawImage(img, 0, 0, w, h);
+        const d = g.getImageData(0, 0, w, h), p = d.data; // black and white, like the printer will print it
+        for (let i = 0; i < p.length; i += 4) { const y = p[i] * 0.3 + p[i + 1] * 0.59 + p[i + 2] * 0.11; const v = y > 150 ? 255 : y < 90 ? 0 : Math.round((y - 90) * 4.25); p[i] = p[i + 1] = p[i + 2] = v; }
+        g.putImageData(d, 0, 0); URL.revokeObjectURL(url);
+        rcSave(r => { const b = rcBlock(r, id); if (b) b.img = cv.toDataURL('image/png'); });
       };
       img.onerror = () => { URL.revokeObjectURL(url); toast(t('save_failed'), true); };
       img.src = url; el.value = '';

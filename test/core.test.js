@@ -117,4 +117,8 @@ test('backup round trip', () => {
   assert.equal(back.menu.length, s.menu.length);
   assert.equal(back.customers[0].name, 'نجیب');
   assert.throws(() => C.importJSON('{"hello":1}'));
+  // files passed through some apps gain a byte-order mark
+  const bom = C.importJSON('\ufeff' + C.exportJSON(s) + '\n');
+  assert.equal(bom.customers[0].name, 'نجیب');
+  assert.match(C.backupInfo(C.exportJSON(s)).exported, /^\d{4}-/);
 });

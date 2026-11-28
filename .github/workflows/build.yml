@@ -22,7 +22,7 @@ jobs:
         run: npm install
       - name: Get offline fonts (optional)
         continue-on-error: true
-        run: npm install --no-save @fontsource-variable/vazirmatn @fontsource/lalezar
+        run: npm install --no-save @fontsource-variable/vazirmatn @fontsource/lalezar @fontsource/aref-ruqaa @fontsource/cormorant-garamond @fontsource/dm-serif-display @fontsource/inter-tight @fontsource/markazi-text @fontsource/noto-nastaliq-urdu @fontsource/playfair-display @fontsource/poiret-one @fontsource/reem-kufi
       - name: Test
         run: npm test
       - name: Build Senso Bar.exe
@@ -48,7 +48,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/fonts" && cd "$RUNNER_TEMP/fonts"
           npm init -y >/dev/null
-          npm install @fontsource-variable/vazirmatn @fontsource/lalezar
+          npm install @fontsource-variable/vazirmatn @fontsource/lalezar @fontsource/aref-ruqaa @fontsource/cormorant-garamond @fontsource/dm-serif-display @fontsource/inter-tight @fontsource/markazi-text @fontsource/noto-nastaliq-urdu @fontsource/playfair-display @fontsource/poiret-one @fontsource/reem-kufi
       - name: Copy fonts
         run: FONTS_FROM="$RUNNER_TEMP/fonts/node_modules" node scripts/copy-fonts.js
       - name: Build Senso-Bar.apk
