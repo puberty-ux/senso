@@ -122,3 +122,34 @@ test('backup round trip', () => {
   assert.equal(bom.customers[0].name, 'نجیب');
   assert.match(C.backupInfo(C.exportJSON(s)).exported, /^\d{4}-/);
 });
+
+test('extras, left-out ingredients and item discounts', () => {
+  const s = fresh();
+  s.settings.extras = [{ id: 'x-nut', fa: 'نوتلا اضافه', en: 'Extra Nutella', price: 20, recipe: [{ ing: 'i-nutella', qty: 0.02 }], cats: [] }];
+  const milk0 = s.ings.find(i => i.id === 'i-milk').qty, nut0 = s.ings.find(i => i.id === 'i-nutella').qty;
+  const cart = [{ id: 'm-pancake-nutella', qty: 2, ex: ['x-nut'], rm: ['i-milk'], dv: 10 }];
+  const p = C.price(s, { cart });
+  assert.equal(p.lines[0].price, 120);
+  assert.equal(p.itemDisc, 20);
+  assert.equal(p.total, 220);
+  const res = C.checkout(s, { cart, pay: 'cash' }, T);
+  C.apply(s, res.changes);
+  assert.equal(s.ings.find(i => i.id === 'i-milk').qty, milk0); // left out
+  assert.equal(Math.round((nut0 - s.ings.find(i => i.id === 'i-nutella').qty) * 1000), Math.round((0.04 + 0.02) * 2 * 1000));
+  const r = C.report(s, [C.dayKey(T)]);
+  assert.equal(r.net, 220); assert.equal(r.discounts, 20); assert.equal(r.extras[0].qty, 2);
+  assert.notEqual(C.lineKey(cart[0]), C.lineKey({ id: 'm-pancake-nutella' }));
+});
+
+test('customer debt ledger', () => {
+  const s = fresh();
+  s.customers.push({ id: 'c-1', name: 'فرید', balance: 0, points: 0 });
+  C.apply(s, C.addDebt(s, 'c-1', 300, 'Old debt', T));
+  C.apply(s, C.checkout(s, { cart: [{ id: 'm-mojito', qty: 2 }], pay: 'credit', customer: 'c-1' }, T + 1000).changes);
+  C.apply(s, C.receivePayment(s, 'c-1', 200, 'cash', '', T + 2000));
+  const sum = C.customerSummary(s, 'c-1');
+  assert.equal(s.customers[0].balance, 260);
+  assert.equal(sum.orders, 1); assert.equal(sum.onCredit, 160); assert.equal(sum.paid, 200); assert.equal(sum.debtAdded, 300);
+  assert.equal(sum.ledger[0].balance, 260); assert.equal(sum.opening, 0);
+  assert.equal(C.cashSummary(s, C.dayKey(T), 0).expected >= 200, true);
+});

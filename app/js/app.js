@@ -32,7 +32,9 @@
   const expName = id => I.pick(S.settings.expenseCats.find(c => c.id === id)) || id;
   const look = m => C.cat(S, m.cat).look || 'glass';
   const art = m => ART.draw(look(m), m.color);
-  const pic = m => (m.photo ? `<img src="${esc(m.photo)}" alt="" loading="lazy" decoding="async" draggable="false">` : art(m));
+  // Pictures: the shop's own photos, or the drawn set (settings.pics: 'photo' = photos, drawings where none; 'drawn' = drawings for all).
+  const usesPhoto = m => !!m.photo && (/^data:/.test(m.photo) || (S && S.settings.pics) !== 'drawn');
+  const pic = m => (usesPhoto(m) ? `<img src="${esc(m.photo)}" alt="" loading="lazy" decoding="async" draggable="false">` : window.SensoIllus ? `<span class="ill">${window.SensoIllus.draw(m)}</span>` : art(m));
   const buzz = () => { try { if (navigator.vibrate) navigator.vibrate(12); } catch (_) { /* no vibration */ } };
   const unitName = u => (I.lang === 'fa' ? ({ pcs: 'دانه', kg: 'کیلو', g: 'گرام', L: 'لیتر', ml: 'ملی‌لیتر', bunch: 'دسته', pack: 'بسته' }[u] || u) : u);
   const step = u => (['kg', 'L'].includes(u) ? 0.5 : ['g', 'ml'].includes(u) ? 50 : 1);
@@ -201,12 +203,31 @@
   }
   const nextNo = () => S.orders.filter(o => o.day === today()).reduce((x, o) => Math.max(x, o.no), 0) + 1;
   function tile(m) {
-    const c = U.cart.find(x => x.id === m.id); const cm = C.canMake(m, S);
+    const inCart = U.cart.filter(x => x.id === m.id).reduce((a, x) => a + x.qty, 0), c = inCart ? { qty: inCart } : null; const cm = C.canMake(m, S);
     const flags = (cm === 0 ? `<span class="pill bad">${t('out')}</span>` : cm !== null && cm <= 5 ? `<span class="pill warn">${t('left', { n: I.n(cm) })}</span>` : '') + (m.verify ? `<span class="pill info">${t('check')}</span>` : '');
     return `<button class="tile${c ? ' in' : ''}${cm === 0 ? ' off' : ''}" style="--c:${esc(m.color)}" data-act="add" data-id="${esc(m.id)}" aria-label="${esc(itemName(m))}, ${M(m.price)}">
-      ${c ? `<span class="qty">${I.n(c.qty)}</span>` : ''}<span class="art${m.photo ? ' photo' : ''}">${pic(m)}</span><span class="tfa" lang="fa">${esc(m.fa)}</span><span class="ten" lang="en">${esc(m.en)}</span>
+      ${c ? `<span class="qty">${I.n(c.qty)}</span>` : ''}<span class="art photo">${pic(m)}</span><span class="tfa" lang="fa">${esc(m.fa)}</span><span class="ten" lang="en">${esc(m.en)}</span>
       <span class="tfoot"><span class="price">${I.n(m.price)}<small>${esc(cur())}</small></span>${flags}</span></button>`;
   }
+  /** "+ Extra Nutella · no milk · −10 each" under an order line (also used for receipts). */
+  function lineOptsText(l) {
+    const parts = [...(l.ex || []).map(x => `+ ${esc(I.pick(x))}`), ...(l.rm || []).map(r => esc(t('without', { w: I.lang === 'fa' ? r.fa : r.en })))];
+    if (l.ld) parts.push(`${t('disc_short')} −${I.n(l.ld)}`);
+    return parts.join(' · ');
+  }
+  function lineSheetHTML() {
+    const L = U.lineEdit, c = U.cart.find(x => C.lineKey(x) === L.key); if (!c) return '';
+    const m = C.byId(S.menu, c.id); if (!m) return '';
+    const xs = C.extrasFor(S, m), ings = [...new Set((m.recipe || []).map(r => r.ing))].map(id => C.byId(S.ings, id)).filter(Boolean);
+    const unit = +m.price + C.extrasOf(S, L.ex).reduce((a, x) => a + (+x.price || 0), 0), dv = C.clamp(Math.round(C.num(L.dv)), 0, unit);
+    return `<div class="sh"><h2>${esc(itemName(m))}</h2><button class="x" data-act="lxBack" aria-label="${t('close')}">×</button></div>
+      <div class="f">${t('extras')}${xs.length ? `<div class="chips" style="flex-wrap:wrap">${xs.map(x => `<button class="chip" data-act="lxEx" data-id="${esc(x.id)}" aria-pressed="${L.ex.includes(x.id)}">${esc(I.pick(x))} <b>+${I.n(x.price)}</b></button>`).join('')}</div>` : `<p class="hint">${t('no_extras')}</p>`}</div>
+      ${ings.length ? `<div class="f">${t('leave_out')}<div class="chips" style="flex-wrap:wrap">${ings.map(i => `<button class="chip" data-act="lxRm" data-id="${esc(i.id)}" aria-pressed="${L.rm.includes(i.id)}">${esc(t('without', { w: ingName(i) }))}</button>`).join('')}</div></div>` : ''}
+      <div class="f">${t('item_discount')} (${esc(cur())})<div class="row" style="gap:6px;flex-wrap:wrap"><input id="lx-dv" data-bind="lxDv" inputmode="decimal" value="${esc(L.dv)}" placeholder="${I.d(0)}" style="max-width:130px">${[10, 20, 50, 100].map(pc => `<button class="btn sm" data-act="lxPct" data-id="${pc}">${I.n(pc)}%</button>`).join('')}</div></div>
+      <div class="bk-last"><span>${t('price')} · ${t('each')}</span><b id="lx-unit">${dv ? `<s>${I.n(unit)}</s> ` : ''}${M(unit - dv)}</b></div>
+      <div class="actions"><button class="btn go" data-act="lxSave">${t('save')}</button><button class="btn quiet" data-act="lxBack">${t('cancel')}</button></div>`;
+  }
+  function lineSheet() { if (U.sheet === 'lineopts') $('#sheet .sheet').innerHTML = dots(lineSheetHTML()); else openSheet('lineopts', lineSheetHTML()); }
   function ticketBody() {
     if (!U.cart.length) {
       return `<div class="blank"><b>${t('no_items')}</b>${t('tap_to_start')}</div>${heldChips()}`;
@@ -215,11 +236,13 @@
     const cust = o.customer && C.byId(S.customers, o.customer);
     const pays = [...S.settings.payMethods.map(x => [x.id, I.pick(x)]), ['credit', t('credit_short')]];
     const change = o.pay === 'cash' && C.num(o.received) > 0 ? C.num(o.received) - p.total : null;
-    return `<div class="tk-scroll"><div class="tk-lines">${U.cart.map(c => {
+    return `<div class="tk-scroll"><div class="tk-lines">${U.cart.map((c, ix) => {
       const m = C.byId(S.menu, c.id) || { fa: '?', en: '?', price: 0 };
-      return `<div class="tl${U.lastAdded === c.id ? ' new' : ''}"><div class="n"><b lang="fa">${esc(m.fa)}</b><small lang="en">${esc(m.en)} · ${I.n(m.price)} ${t('each')}</small></div><span></span>
-        <div class="step"><button data-act="dec" data-id="${esc(c.id)}" aria-label="−">−</button><span>${I.n(c.qty)}</span><button data-act="inc" data-id="${esc(c.id)}" aria-label="+">+</button></div>
-        <div class="amt">${I.n(m.price * c.qty)}</div></div>`;
+      const l = p.lines[ix] || { price: m.price, qty: c.qty }, k = esc(C.lineKey(c)), opt = lineOptsText(l);
+      return `<div class="tl${U.lastAdded === c.id && C.lineKey(c) === c.id ? ' new' : ''}"><div class="n"><b lang="fa">${esc(m.fa)}</b><small lang="en">${esc(m.en)} · ${I.n(l.price)} ${t('each')}</small>${opt ? `<small class="lo">${opt}</small>` : ''}</div>
+        <button class="lo-b${opt ? ' on' : ''}" data-act="lineOpts" data-id="${k}" aria-label="${t('line_opts')}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>${t('extras_short')}</button>
+        <div class="step"><button data-act="dec" data-id="${k}" aria-label="−">−</button><span>${I.n(c.qty)}</span><button data-act="inc" data-id="${k}" aria-label="+">+</button></div>
+        <div class="amt">${l.ld ? `<s>${I.n(l.price * l.qty)}</s> ` : ''}${I.n((l.price - (l.ld || 0)) * l.qty)}</div></div>`;
     }).join('')}</div>
     <div class="fields">
       ${seg('svc', o.service, [['dine', t('dine')], ['take', t('take')], ['delivery', t('delivery')]])}
@@ -270,12 +293,23 @@
     return `<div class="sell"><div>
       <div class="hello"><div><p class="greet">${greeting()}</p><h1>${fmtDay(today())}</h1></div>
         <div class="today-pills"><span class="tp"><b class="num">${I.n(live.length)}</b>${t('orders')}</span><span class="tp gold"><b class="num">${I.n(live.reduce((s, o) => s + o.total, 0))}</b>${esc(cur())}</span>${S.parked.length ? `<span class="tp"><b class="num">${I.n(S.parked.length)}</b>${t('held_orders')}</span>` : ''}</div></div>
+      ${lowBar()}
       ${popularRow(live)}
       <div class="sell-top"><div class="find">${svg('search')}<input id="find" data-bind="q" placeholder="${t('find_item')}" value="${esc(U.q)}" autocomplete="off"></div></div>
       <div class="chips">${chip('cat', 'all', U.cat === 'all', t('everything'))}${usedCats.map(c => chip('cat', c.key, U.cat === c.key, esc(I.pick(c)), catColor(c.key))).join('')}</div>
       ${body}</div>
       ${narrow() ? '' : `<div class="ticket-col"><div class="ticket" id="ticket"><div class="tk-h"><h2>${t('new_order')}</h2><span class="no">#${I.n(nextNo())}</span></div>${ticketBody()}</div></div>`}</div>`;
   };
+  /* Ingredients near the end: a banner on Sell (hidden for the day when closed). */
+  const qtyTxt = i => `${I.q(Math.max(0, +i.qty || 0))} ${unitName(i.unit)}`;
+  function lowBar() {
+    const low = C.lowIngs(S);
+    if (!low.length || U.lowHidden === today() + ':' + low.length) return '';
+    const out = low.filter(i => C.ingState(i) === 'out');
+    const names = low.slice(0, 4).map(i => `<b>${esc(ingName(i))}</b> <span class="lb-q">${C.ingState(i) === 'out' ? t('out') : qtyTxt(i)}</span>`).join(' · ');
+    return `<div class="lowbar${out.length ? ' bad' : ''}" role="status">${svg('buy')}<div class="lb-t"><div>${t(out.length ? 'low_bar_out' : 'low_bar', { n: I.n(low.length) })}</div><small>${names}${low.length > 4 ? ' …' : ''}</small></div>
+      <button class="btn sm" data-act="tab" data-id="buy">${t('low_see')}</button><button class="x" data-act="lowHide" aria-label="${t('close')}">×</button></div>`;
+  }
   function greeting() {
     const h = new Date().getHours();
     return t(h < 5 ? 'good_night' : h < 12 ? 'good_morning' : h < 17 ? 'good_afternoon' : h < 21 ? 'good_evening' : 'good_night');
@@ -436,14 +470,19 @@
       const total = list.reduce((s, e) => s + e.amount, 0);
       const byPerson = {}; for (const w of list) byPerson[w.person] = (byPerson[w.person] || 0) + w.amount;
       const people = [...new Set(S.withdrawals.map(w => w.person))];
-      return head + `<div class="note"><p>${t('withdraw_hint')}</p></div><div class="grid2"><div class="card"><h3>${t('add_withdrawal')}</h3><div class="form" style="margin-top:10px">
+      const tillNow = C.cashSummary(S, today(), (S.closes.find(c => c.day === today()) || {}).opening ?? S.settings.openingCash ?? 0);
+      const todayOut = S.withdrawals.filter(w => w.day === today() && w.from !== 'other').reduce((a, w) => a + w.amount, 0);
+      return head + `<div class="note"><p>${t('withdraw_hint')}</p></div>
+      <div class="cstats" style="margin-bottom:14px"><div><small>${t('till_now')}</small><b class="num">${M(tillNow.expected)}</b></div><div class="bad"><small>${t('taken_today')}</small><b class="num">${M(todayOut)}</b></div><div><small>${t('taken_month')}</small><b class="num">${M(total)}</b></div></div>
+      <div class="grid2"><div class="card"><h3>${t('add_withdrawal')}</h3><div class="form" style="margin-top:10px">
         <div class="two"><label class="f">${t('person')}<input id="w-person" list="w-people" autocomplete="off"><datalist id="w-people">${people.map(p => `<option value="${esc(p)}">`).join('')}</datalist></label>
         <label class="f">${t('amount')} (${esc(cur())})<input id="w-amt" inputmode="decimal" autocomplete="off"></label></div>
-        <div class="two"><label class="f">${t('date')}<input type="date" id="w-day" value="${today()}"></label><label class="f">${t('reason')}<input id="w-note" autocomplete="off"></label></div>
+        <div class="two"><label class="f">${t('date')}<input type="date" id="w-day" value="${today()}"></label><label class="f">${t('reason')}<input id="w-note" list="w-reasons" autocomplete="off"><datalist id="w-reasons">${[...new Set([...t('wd_reasons').split('|'), ...S.withdrawals.map(w => w.note).filter(Boolean)])].slice(0, 20).map(r => `<option value="${esc(r)}">`).join('')}</datalist></label></div>
+        <div class="f">${t('taken_from')}<div class="seg" role="group"><button data-act="wdFrom" data-id="till" aria-pressed="${U.wdFrom !== 'other'}">${t('from_till')}</button><button data-act="wdFrom" data-id="other" aria-pressed="${U.wdFrom === 'other'}">${t('from_other')}</button></div></div>
         <button class="btn go" data-act="addWithdrawal">${t('add_withdrawal')}</button></div>
         ${Object.keys(byPerson).length ? `<div class="bars" style="margin-top:18px">${Object.entries(byPerson).sort((a, b) => b[1] - a[1]).map(([p, v]) => `<div class="r"><span>${esc(p)}</span><span class="num muted">${M(v)}</span><div class="track"><i style="width:${v / total * 100}%;background:var(--stool)"></i></div></div>`).join('')}</div>` : ''}</div>
         <div class="card"><div class="row" style="justify-content:space-between"><h3>${t('this_month')} · ${periodLabel('month', today())}</h3><b class="num">${M(total)}</b></div>
-        ${list.length ? `<div class="list" style="margin-top:12px">${list.map(w => `<div class="er"><div><b>${esc(w.person)}</b><small>${shortDay(w.day)}${w.note ? ' · ' + esc(w.note) : ''}</small></div><b class="num">${M(w.amount)}</b><button class="x" data-act="delWithdrawal" data-id="${esc(w.id)}" aria-label="${t('delete')}">×</button></div>`).join('')}</div>` : `<div style="margin-top:12px">${empty(t('no_withdrawals'), '')}</div>`}</div></div>`;
+        ${list.length ? `<div class="list" style="margin-top:12px">${list.map(w => `<div class="er"><div><b>${esc(w.person)}</b><small>${shortDay(w.day)} ${fmtTime(w.at)}${w.note ? ' · ' + esc(w.note) : ''} · ${w.from === 'other' ? t('from_other') : t('from_till')}</small></div><b class="num">${M(w.amount)}</b><button class="x" data-act="delWithdrawal" data-id="${esc(w.id)}" aria-label="${t('delete')}">×</button></div>`).join('')}</div>` : `<div style="margin-top:12px">${empty(t('no_withdrawals'), '')}</div>`}</div></div>`;
     }
     const day = U.closeDay;
     const existing = S.closes.find(c => c.day === day);
@@ -479,28 +518,36 @@
     let list = S.customers.slice().sort((a, b) => (b.balance || 0) - (a.balance || 0) || (b.last || 0) - (a.last || 0));
     if (U.custF === 'owing') list = list.filter(c => c.balance > 0);
     if (q) list = list.filter(c => (c.name || '').toLowerCase().includes(q) || C.ascii(c.phone || '').includes(C.ascii(q)));
-    return `<div class="head"><div><h1>${t('customers_title')}</h1><p class="sub">${t('owed_total')}: <b class="num">${M(owed)}</b></p></div><button class="btn go" data-act="newCustomer">${t('add_customer')}</button></div>
+    const spentBy = {}, countBy = {};
+    for (const o of S.orders) if (o.customer && o.status !== 'void') { spentBy[o.customer] = (spentBy[o.customer] || 0) + o.total; countBy[o.customer] = (countBy[o.customer] || 0) + 1; }
+    const owing = S.customers.filter(c => c.balance > 0).length;
+    return `<div class="head"><div><h1>${t('customers_title')}</h1><p class="sub">${t('owed_total')}: <b class="num">${M(owed)}</b> · ${t('owing_n', { n: I.n(owing) })}</p></div><button class="btn go" data-act="newCustomer">${t('add_customer')}</button></div>
       <div class="tools"><input id="cu-q" data-bind="custQ" placeholder="${t('search')}" value="${esc(U.custQ)}" autocomplete="off">${chip('custF', 'all', U.custF === 'all', t('all'))}${chip('custF', 'owing', U.custF === 'owing', t('owing_only'))}</div>
       ${!S.customers.length ? empty(t('no_customers'), t('no_customers_hint')) : list.length ? `<div class="list">${list.map(c => `<button class="orow" data-act="openCustomer" data-id="${esc(c.id)}"><span class="avatar" style="--c:${hue(c.name)}">${esc(initials(c.name))}</span>
-        <span class="what"><div><b>${esc(c.name)}</b></div><small>${esc(I.d(c.phone || ''))}${c.phone ? ' · ' : ''}${t('has_points', { n: I.n(c.points || 0) })} · ${t('visits')} ${I.n(c.visits || 0)}</small></span>
+        <span class="what"><div><b>${esc(c.name)}</b></div><small>${esc(I.d(c.phone || ''))}${c.phone ? ' · ' : ''}${t('orders_n_short', { n: I.n(countBy[c.id] || 0) })} · ${t('spent')} ${M(spentBy[c.id] || 0)}${c.last ? ' · ' + shortDay(C.dayKey(c.last)) : ''}</small></span>
         <span class="tot">${c.balance > 0 ? `<span class="pill bad">${t('owes')} ${M(c.balance)}</span>` : c.balance < 0 ? `<span class="pill ok">${M(-c.balance)}</span>` : ''}</span></button>`).join('')}</div>` : empty(t('nothing_matches'), '')}`;
   };
   function customerSheet(c) {
     const isNew = !c;
     c = c || { id: C.uid('c'), name: '', phone: '', note: '', balance: 0, points: 0, visits: 0, created: Date.now() };
     U.edit = { kind: 'customer', obj: c, isNew };
-    let hist = '';
+    let hist = '', stats = '';
     if (!isNew) {
-      const ev = [
-        ...S.orders.filter(o => o.customer === c.id).map(o => ({ at: o.at, html: `<div class="er"><div><b>#${I.n(o.no)} · ${esc(o.items.map(i => itemName(i)).join('، '))}</b><small>${shortDay(o.day)} · ${esc(payName(o.pay))}${o.status === 'void' ? ' · ' + t('voided') : ''}</small></div><b class="num" ${o.pay === 'credit' && o.status !== 'void' ? 'style="color:var(--bad)"' : ''}>${M(o.total)}</b><span></span></div>` })),
-        ...S.payments.filter(p => p.customer === c.id).map(p => ({ at: p.at, html: `<div class="er"><div><b>${t('paid_amount')}</b><small>${shortDay(p.day)} · ${esc(payName(p.method))}${p.note ? ' · ' + esc(p.note) : ''}</small></div><b class="num" style="color:var(--ok)">−${M(p.amount)}</b><span></span></div>` })),
-      ].sort((a, b) => b.at - a.at).slice(0, 60);
-      hist = `<h3>${t('history')}</h3>${ev.length ? `<div class="list">${ev.map(e => e.html).join('')}</div>` : `<p class="muted">${t('none_yet')}</p>`}`;
+      const sm = C.customerSummary(S, c.id);
+      stats = `<div class="cstats">${[[t('owes'), M(c.balance || 0), c.balance > 0 ? 'bad' : ''], [t('spent'), M(sm.spent), ''], [t('nav_orders'), I.n(sm.orders), ''], [t('on_credit'), M(sm.onCredit + sm.debtAdded), ''], [t('paid_back'), M(sm.paid), 'ok'], [t('last_visit'), sm.last ? shortDay(C.dayKey(sm.last)) : '—', '']].map(([k, v, cl]) => `<div class="${cl}"><small>${k}</small><b class="num">${v}</b></div>`).join('')}</div>`;
+      const row = e => {
+        if (e.type === 'order') { const o = e.o; return `<div class="er led"><div><b>#${I.n(o.no)} · ${esc(o.items.map(i => `${I.n(i.qty)} ${itemName(i)}`).join('، '))}</b><small>${shortDay(o.day)} ${fmtTime(o.at)} · ${esc(payName(o.pay))}</small></div><b class="num" ${o.pay === 'credit' ? 'style="color:var(--bad)"' : ''}>${o.pay === 'credit' ? '+' : ''}${M(o.total)}</b><small class="bal">${t('balance')} ${M(e.balance)}</small></div>`; }
+        const p = e.p;
+        return `<div class="er led"><div><b>${e.type === 'debt' ? t('debt_added') : t('paid_amount')}</b><small>${shortDay(p.day)} ${fmtTime(p.at)}${e.type === 'pay' ? ' · ' + esc(payName(p.method)) : ''}${p.note ? ' · ' + esc(p.note) : ''}</small></div><b class="num" style="color:var(${e.type === 'debt' ? '--bad' : '--ok'})">${e.type === 'debt' ? '+' : '−'}${M(p.amount)}</b><small class="bal">${t('balance')} ${M(e.balance)}</small></div>`;
+      };
+      hist = `<div class="row" style="justify-content:space-between;margin-top:6px"><h3>${t('history')}</h3><button class="btn sm" data-act="printStatement">${svg('print')}${t('print_statement')}</button></div>${sm.ledger.length ? `<div class="list">${sm.ledger.slice(0, 120).map(row).join('')}</div>` : `<p class="muted">${t('none_yet')}</p>`}`;
     }
     openSheet('customer', `<div class="sh"><div class="cust-top"><span class="avatar" style="--c:${hue(c.name)}">${esc(initials(c.name || '+'))}</span><div><h2>${isNew ? t('add_customer') : esc(c.name)}</h2>${isNew ? '' : `<span class="muted">${t('has_points', { n: I.n(c.points || 0) })} · ${t('visits')} ${I.n(c.visits || 0)}</span>`}</div></div><button class="x" data-act="close" aria-label="${t('close')}">×</button></div>
-      ${!isNew ? `<div class="card" style="padding:14px"><div class="row" style="justify-content:space-between"><span>${t('owes')}</span><b style="font-size:24px" class="num">${M(c.balance || 0)}</b></div>
+      ${!isNew ? `${stats}<div class="card" style="padding:14px"><div class="row" style="justify-content:space-between"><span>${t('owes')}</span><b style="font-size:24px" class="num">${M(c.balance || 0)}</b></div>
         <div class="two" style="margin-top:10px"><input id="p-amt" inputmode="decimal" placeholder="${t('amount')}"><select id="p-method">${S.settings.payMethods.map(p => `<option value="${p.id}">${esc(I.pick(p))}</option>`).join('')}</select></div>
-        <button class="btn go" data-act="receivePay" style="width:100%;margin-top:8px">${t('receive_payment')}</button></div>` : ''}
+        <input id="p-note" placeholder="${t('note')}" style="margin-top:8px">
+        <div class="two" style="margin-top:8px"><button class="btn go" data-act="receivePay">${t('receive_payment')}</button><button class="btn" data-act="addDebt">${t('add_debt')}</button></div>
+        <p class="hint" style="margin:6px 0 0">${t('add_debt_hint')}</p></div>` : ''}
       <div class="form"><div class="two"><label class="f">${t('name')}<input id="cu-name" value="${esc(c.name)}"></label><label class="f">${t('phone')}<input id="cu-phone" inputmode="tel" value="${esc(c.phone)}"></label></div>
       <label class="f">${t('note')}<input id="cu-note" value="${esc(c.note || '')}"></label></div>
       <div class="actions"><button class="btn go" data-act="saveCustomer">${t('save')}</button>${isNew ? '' : `<button class="btn danger quiet" data-act="delCustomer">${t('delete')}</button>`}</div>${hist}`, 'wide');
@@ -511,6 +558,9 @@
     const check = S.menu.filter(m => m.verify).length;
     let h = `<div class="head"><div><h1>${t('menu_title')}</h1><p class="sub">${t('items_n', { n: I.n(S.menu.length), c: S.menu.length })}</p></div><button class="btn go" data-act="newItem">${t('add_item')}</button></div>`;
     if (check) h += `<div class="note"><p>${t('check_banner', { n: I.n(check) })}</p></div>`;
+    const xs = S.settings.extras || [];
+    h += `<div class="card xcard"><div class="row" style="justify-content:space-between;gap:10px;flex-wrap:wrap"><div><h3>${t('extras')}</h3><p class="hint" style="margin:2px 0 0">${t('extras_hint')}</p></div><button class="btn" data-act="newExtra">+ ${t('add_extra')}</button></div>
+      ${xs.length ? `<div class="chips" style="flex-wrap:wrap;margin-top:10px">${xs.map(x => `<button class="chip" data-act="editExtra" data-id="${esc(x.id)}" aria-pressed="false"${x.active === false ? ' style="opacity:.5"' : ''}>${esc(I.pick(x))} <b>+${I.n(x.price)}</b></button>`).join('')}</div>` : ''}</div>`;
     for (const c of S.cats.slice().sort((a, b) => a.ord - b.ord)) {
       const its = S.menu.filter(m => m.cat === c.key).sort((a, b) => a.ord - b.ord);
       if (!its.length) continue;
@@ -530,8 +580,8 @@
       <input id="r-qty-${ix}" inputmode="decimal" value="${esc(l.qty)}" aria-label="${t('amount')}"><span id="r-u-${ix}">${esc(ig ? unitName(ig.unit) : '')}</span>
       <button class="x" data-act="rmLine" data-id="${ix}" aria-label="${t('delete')}">×</button></div>`; }).join('');
   }
-  function itemSheet(m) {
-    const isNew = !m;
+  function itemSheet(m, asNew) {
+    const isNew = !m || !!asNew;
     m = m ? JSON.parse(JSON.stringify(m)) : { id: C.uid('m'), fa: '', en: '', cat: U.cat !== 'all' ? U.cat : S.cats[0].key, price: '', cost: 0, color: '#C9A27E', active: true, verify: false, recipe: [], ord: 99 };
     U.edit = { kind: 'item', obj: m, isNew };
     const cats = S.cats.slice().sort((a, b) => a.ord - b.ord);
@@ -549,8 +599,28 @@
       <label class="ck"><input type="checkbox" id="e-active" ${m.active ? 'checked' : ''}> ${t('show_on_sell')}</label>
       <label class="ck"><input type="checkbox" id="e-verify" ${m.verify ? 'checked' : ''}> ${t('mark_check')}</label>
       <fieldset><legend>${t('recipe')}</legend><div id="e-recipe" style="display:grid;gap:6px">${recipeRows()}</div><div><button class="btn sm" data-act="addLine">${t('add_ingredient')}</button></div></fieldset></div>
-      <div class="actions"><button class="btn go" data-act="saveItem">${t('save')}</button>${isNew ? '' : `<button class="btn danger quiet" data-act="delItem">${t('delete')}</button>`}</div>`);
+      <div class="actions"><button class="btn go" data-act="saveItem">${t('save')}</button>${isNew ? '' : `<button class="btn" data-act="dupItem">${t('duplicate')}</button><button class="btn danger quiet" data-act="delItem">${t('delete')}</button>`}</div>`);
   }
+  function extraSheet(x) {
+    const isNew = !x;
+    x = x ? JSON.parse(JSON.stringify(x)) : { id: C.uid('x'), fa: '', en: '', price: '', recipe: [], cats: [], active: true };
+    x.recipe = x.recipe || []; x.cats = x.cats || [];
+    U.edit = { kind: 'extra', obj: x, isNew };
+    const cats = S.cats.slice().sort((a, b) => a.ord - b.ord);
+    openSheet('extra', `<div class="sh"><h2>${isNew ? t('add_extra') : esc(I.pick(x))}</h2><button class="x" data-act="close" aria-label="${t('close')}">×</button></div>
+      <div class="form"><div class="two"><label class="f">${t('name_fa')}<input id="x-fa" dir="rtl" lang="fa" value="${esc(x.fa)}" placeholder="نوتلا اضافه"></label><label class="f">${t('name_en')}<input id="x-en" dir="ltr" lang="en" value="${esc(x.en)}" placeholder="Extra Nutella"></label></div>
+      <label class="f">${t('extra_price')} (${esc(cur())})<input id="x-price" inputmode="decimal" value="${esc(x.price)}"></label>
+      <div class="f">${t('applies_to')}<div class="chips" style="flex-wrap:wrap">${cats.map(c => `<label class="chip"><input type="checkbox" class="x-cat" value="${esc(c.key)}" ${x.cats.includes(c.key) ? 'checked' : ''}> ${esc(I.pick(c))}</label>`).join('')}</div><p class="hint">${t('applies_hint')}</p></div>
+      <label class="ck"><input type="checkbox" id="x-active" ${x.active !== false ? 'checked' : ''}> ${t('show_on_sell')}</label>
+      <fieldset><legend>${t('extra_uses')}</legend><div id="e-recipe" style="display:grid;gap:6px">${recipeRows()}</div><div><button class="btn sm" data-act="addLine">${t('add_ingredient')}</button></div></fieldset></div>
+      <div class="actions"><button class="btn go" data-act="saveExtra">${t('save')}</button>${isNew ? '' : `<button class="btn danger quiet" data-act="delExtra">${t('delete')}</button>`}</div>`);
+  }
+  function syncExtra() {
+    const x = U.edit.obj, v = id => (document.getElementById(id) || {}).value ?? '';
+    Object.assign(x, { fa: v('x-fa').trim(), en: v('x-en').trim(), price: v('x-price'), active: $('#x-active').checked, cats: [...document.querySelectorAll('.x-cat:checked')].map(e => e.value) });
+    x.recipe = x.recipe.map((l, ix) => ({ ing: v('r-ing-' + ix), qty: v('r-qty-' + ix) }));
+  }
+  const syncEdit = () => (U.edit && U.edit.kind === 'extra' ? syncExtra() : syncItem());
   function syncItem() {
     const m = U.edit.obj, v = id => (document.getElementById(id) || {}).value ?? '';
     Object.assign(m, { fa: v('e-fa').trim(), en: v('e-en').trim(), cat: v('e-cat'), price: v('e-price'), cost: v('e-cost'), color: v('e-color'), active: $('#e-active').checked, verify: $('#e-verify').checked });
@@ -619,8 +689,28 @@
         <div class="addf" style="margin-top:10px"><input id="sh-text" placeholder="${t('name')}" autocomplete="off"><input id="sh-qty" placeholder="${t('how_much')}" inputmode="decimal"><button class="btn sm go" data-act="shAdd">${t('add')}</button></div>
         ${list.length ? `<div class="list">${list.map(s => `<div class="lr${s.done ? ' done' : ''}"><input type="checkbox" data-act="shToggle" data-id="${esc(s.id)}" ${s.done ? 'checked' : ''} aria-label="${esc(s.text)}">
           <div class="t"><span>${esc(s.text)}${s.qty ? ` — ${I.q(s.qty)} ${esc(unitName(s.unit || ''))}` : ''}</span></div><button class="x" data-act="shDel" data-id="${esc(s.id)}" aria-label="${t('delete')}">×</button></div>`).join('')}</div>
-          ${list.some(s => s.done) ? `<div style="margin-top:12px"><button class="btn sm quiet" data-act="shClear">${t('clear_bought')}</button></div>` : ''}` : empty(t('list_empty'), '')}</div></div>`;
+          ${list.some(s => s.done) ? `<div style="margin-top:12px"><button class="btn sm quiet" data-act="shClear">${t('clear_bought')}</button></div>` : ''}` : empty(t('list_empty'), '')}</div></div>
+      ${purchasesCard()}`;
   };
+  function purchasesCard() {
+    const anchor = U.buyMonth || today(), per = C.period('month', anchor, cal()), pu = C.purchases(S, per.days);
+    const ings = S.ings.slice().sort((a, b) => ingName(a).localeCompare(ingName(b)));
+    const sups = [...new Set(S.stockLog.map(l => l.supplier).concat(S.ings.map(i => i.supplier)).filter(Boolean))];
+    const ig = id => C.byId(S.ings, id) || { name: '?', unit: '' };
+    return `<div class="card" style="margin-top:18px"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:10px"><div><h3>${t('purchases')}</h3><p class="hint" style="margin:2px 0 0">${t('purchases_hint')}</p></div>
+        <div class="row" style="gap:6px"><button class="icon-btn" data-act="buyMonth" data-id="-1" aria-label="‹">${svg(I.lang === 'fa' ? 'next' : 'prev')}</button><b>${periodLabel('month', anchor)}</b><button class="icon-btn" data-act="buyMonth" data-id="1" aria-label="›">${svg(I.lang === 'fa' ? 'prev' : 'next')}</button></div></div>
+      <div class="form pform" style="margin-top:12px">
+        <div class="three"><label class="f">${t('ingredient')}<select id="pu-ing" data-change="puIng"><option value="">—</option>${ings.map(i => `<option value="${esc(i.id)}">${esc(ingName(i))} (${esc(unitName(i.unit))})</option>`).join('')}</select></label>
+          <label class="f">${t('how_much')} <span id="pu-unit" class="muted"></span><input id="pu-qty" inputmode="decimal" autocomplete="off"></label>
+          <label class="f">${t('total_paid')} (${esc(cur())})<input id="pu-price" inputmode="decimal" autocomplete="off"></label></div>
+        <div class="three"><label class="f">${t('supplier')}<input id="pu-sup" list="pu-sups" autocomplete="off"><datalist id="pu-sups">${sups.map(x => `<option value="${esc(x)}">`).join('')}</datalist></label>
+          <label class="f">${t('date')}<input type="date" id="pu-day" value="${today()}"></label>
+          <label class="f">${t('paid_from')}<select id="pu-paid"><option value="cash">${t('from_till')}</option><option value="bank">${t('from_bank')}</option><option value="later">${t('pay_later')}</option></select></label></div>
+        <div><button class="btn go" data-act="addPurchase">${t('add_purchase')}</button></div></div>
+      <div class="grid2" style="margin-top:16px"><div><div class="row" style="justify-content:space-between"><h3>${t('bought_per_ing')}</h3><b class="num">${M(pu.total)}</b></div>
+        ${pu.byIng.length ? `<div class="list" style="margin-top:10px">${pu.byIng.map(b => { const i = ig(b.ing); return `<div class="er"><div><b>${esc(ingName(i))}</b><small>${I.q(b.qty)} ${esc(unitName(i.unit))} · ${t('times_n', { n: I.n(b.times) })}${b.qty ? ' · ' + t('avg_price', { p: M(b.spent / b.qty), u: unitName(i.unit) }) : ''}</small></div><b class="num">${M(b.spent)}</b><span></span></div>`; }).join('')}</div>` : `<p class="muted" style="margin-top:8px">${t('no_purchases')}</p>`}</div>
+        <div><h3>${t('each_purchase')}</h3>${pu.list.length ? `<div class="list" style="margin-top:10px">${pu.list.slice(0, 80).map(l => { const i = ig(l.ing); return `<div class="er"><div><b>${esc(ingName(i))} · ${I.q(l.delta)} ${esc(unitName(i.unit))}</b><small>${shortDay(l.day)}${l.supplier || l.note ? ' · ' + esc(l.supplier || l.note) : ''}${l.paid === 'later' ? ' · ' + t('pay_later') : ''}</small></div><b class="num">${M(l.value || 0)}</b><span></span></div>`; }).join('')}</div>` : `<p class="muted" style="margin-top:8px">${t('no_purchases')}</p>`}</div></div></div>`;
+  }
 
   /* ---------- MAKE ---------- */
   V.make = () => {
@@ -649,6 +739,7 @@
       <div class="f">${t('language')}${seg('setLang', s.lang, [['fa', 'دری'], ['en', 'English']])}</div>
       <div class="f">${t('calendar')}${seg('setCal', s.calendar, [['hijri', t('hijri')], ['greg', t('gregorian')]])}</div>
       <div class="f">${t('digits')}${seg('setDigits', s.digits, [['fa', t('digits_fa')], ['en', t('digits_en')]])}</div>
+      <div class="f">${t('pics')}${seg('setPics', s.pics || 'photo', [['photo', t('pics_photo')], ['drawn', t('pics_drawn')]])}</div>
       <div class="f">${t('theme')}${seg('setTheme', s.theme, [['glass', t('theme_glass')], ['auto', t('theme_auto')], ['dark', t('theme_dark')], ['light', t('theme_light')]])}</div>
     </div></div>
     <div class="card"><h3>${t('shop_info')}</h3><div class="form" style="margin-top:10px">
@@ -667,7 +758,7 @@
       <button class="btn go" data-act="saveMore">${t('save')}</button></div></div>
     <div class="card"><h3>${t('nav_receipt')}</h3><p class="hint">${t('rc_card_hint')}</p><button class="btn go" data-act="tab" data-id="receipt">${svg('print')}${t('rc_open')}</button></div>
     <div class="card"><h3>${t('data')}</h3><p class="hint">${t('backup_hint')}</p><button class="btn go" data-act="tab" data-id="backup">${svg('backup')}${t('nav_backup')}</button>
-      <p class="hint" style="margin-top:12px">Senso Bar 2.2 · ${FS.kind === 'win' ? 'Windows' : FS.kind === 'android' ? 'Android' : 'Web'}</p></div></div></div>`;
+      <p class="hint" style="margin-top:12px">Senso Bar 2.3 · ${FS.kind === 'win' ? 'Windows' : FS.kind === 'android' ? 'Android' : 'Web'}</p></div></div></div>`;
   };
 
   /* ---------- RECEIPT DESIGN ---------- */
@@ -692,6 +783,7 @@
         <label class="f">${t('rc_width')} · ${I.n(+b.w || 50)}%<input type="range" min="15" max="100" step="5" value="${+b.w || 50}" data-change="rcNum" data-id="${b.id}:w"></label>`);
       if (b.type === 'divider') o.push(`<div class="f">${t('rc_line_style')}<div class="chips" style="flex-wrap:wrap">${RC.DIVIDERS.map(d => `<button class="chip" data-act="rcSet" data-id="${b.id}:style:${d}" aria-pressed="${(b.style || P.divider) === d}">${t('dv_' + d)}</button>`).join('')}</div></div>`);
       if (b.type === 'spacer') o.push(`<label class="f">${t('rc_height')} · ${I.n(+b.h || 12)}<input type="range" min="4" max="60" step="2" value="${+b.h || 12}" data-change="rcNum" data-id="${b.id}:h"></label>`);
+      if (b.type === 'logo') o.push(`<label class="ck"><input type="checkbox" data-act="rcLogo" ${r.logo !== false ? 'checked' : ''}> ${t('rc_logo')}</label>`);
       if (b.type === 'items') o.push(`<label class="ck"><input type="checkbox" data-act="rcFlag" data-id="${b.id}:en" ${b.en !== false ? 'checked' : ''}> ${t('rc_show_en')}</label><label class="ck"><input type="checkbox" data-act="rcFlag" data-id="${b.id}:unit" ${b.unit !== false ? 'checked' : ''}> ${t('rc_show_unit')}</label>`);
       if (!['divider', 'spacer'].includes(b.type)) {
         o.push(`<div class="f">${t('rc_align')}<div class="seg">${alignOpts.map(([v, l]) => `<button data-act="rcSet" data-id="${b.id}:align:${v}" aria-pressed="${(b.align || '') === v}">${l}</button>`).join('')}</div></div>`);
@@ -736,7 +828,7 @@
   const fileWhen = f => { const at = bkTime(f); return at ? `${fmtDay(C.dayKey(at))} · ${fmtTime(at)}` : t('unknown_date'); };
   const KIND_PILL = { auto: 'mute', manual: 'gold', safety: 'info' };
   const kb = b => (b ? (b > 1048576 ? `${I.q(b / 1048576)} MB` : `${I.n(Math.max(1, b / 1024))} KB`) : '');
-  const EXPORTS = ['orders_all', 'orders_month', 'items', 'daily', 'expenses', 'withdrawals', 'customers', 'stock', 'menu'];
+  const EXPORTS = ['orders_all', 'orders_month', 'items', 'daily', 'expenses', 'withdrawals', 'purchases', 'customers', 'stock', 'menu'];
   V.backup = () => {
     if (U.backups === undefined) loadBackups();
     const last = lastBackup();
@@ -838,7 +930,8 @@
       return { name: `senso-daily-totals-${tag}.csv`, text: csv(rows) };
     }
     if (kind === 'expenses') return { name: `senso-expenses-${tag}.csv`, text: csv([['date', 'date_hijri', 'category', 'amount', 'paid_from', 'note'], ...S.expenses.slice().sort((a, b) => a.at - b.at).map(e => [e.day, hj(e.day), expName(e.cat), e.amount, e.method, e.note])]) };
-    if (kind === 'withdrawals') return { name: `senso-withdrawals-${tag}.csv`, text: csv([['date', 'date_hijri', 'person', 'amount', 'reason'], ...S.withdrawals.slice().sort((a, b) => a.at - b.at).map(w => [w.day, hj(w.day), w.person, w.amount, w.note])]) };
+    if (kind === 'withdrawals') return { name: `senso-withdrawals-${tag}.csv`, text: csv([['date', 'date_hijri', 'time', 'person', 'amount', 'reason', 'taken_from'], ...S.withdrawals.slice().sort((a, b) => a.at - b.at).map(w => [w.day, hj(w.day), fmtTime(w.at), w.person, w.amount, w.note, w.from === 'other' ? 'elsewhere' : 'till'])]) };
+    if (kind === 'purchases') return { name: `senso-purchases-${tag}.csv`, text: csv([['date', 'date_hijri', 'ingredient_en', 'ingredient_fa', 'quantity', 'unit', 'total_paid', 'price_per_unit', 'bought_from', 'paid'], ...S.stockLog.filter(l => l.kind === 'receive' && l.delta > 0).sort((a, b) => a.at - b.at).map(l => { const i = C.byId(S.ings, l.ing) || {}; return [l.day, hj(l.day), i.name, i.nameFa, l.delta, i.unit, l.value || 0, l.delta ? C.r2((l.value || 0) / l.delta) : '', l.supplier || l.note || '', l.paid || '']; })]) };
     if (kind === 'customers') return { name: `senso-customers-${tag}.csv`, text: csv([['name', 'phone', 'owes', 'points', 'visits', 'note'], ...S.customers.map(c => [c.name, c.phone, c.balance || 0, c.points || 0, c.visits || 0, c.note])]) };
     if (kind === 'stock') return { name: `senso-stock-${tag}.csv`, text: csv([['ingredient_en', 'ingredient_fa', 'in_stock', 'unit', 'reorder_at', 'cost_per_unit', 'value', 'supplier'], ...S.ings.map(i => [i.name, i.nameFa, i.qty, i.unit, i.min, i.cost || 0, C.r2((i.qty || 0) * (i.cost || 0)), i.supplier])]) };
     return { name: `senso-menu-${tag}.csv`, text: csv([['item_fa', 'item_en', 'category', 'price', 'cost', 'shown'], ...S.menu.map(m => [m.fa, m.en, catName(m.cat), m.price, C.itemCost(m, S), m.active ? 'yes' : 'no'])]) };
@@ -861,9 +954,9 @@
     const sub = pick.reduce((a, i) => a + i.qty * i.price, 0), received = Math.ceil(sub / 100) * 100;
     return { o: { no: 128, at: Date.now(), day: today(), service: 'dine', table: I.lang === 'fa' ? 'میز ۴' : 'Table 4', items: pick, sub, total: sub, discount: 0, tax: 0, pay: 'cash', received, change: received - sub, status: 'done', note: '' }, real: false };
   }
-  async function printHTML(html) {
-    const w = +S.settings.paper || 80;
-    $('#print-area').innerHTML = `<style>@page{size:${w}mm auto;margin:0}#print-area .rc{width:${w}mm;box-shadow:none;margin:0;max-width:none}</style>${html}`;
+  async function printHTML(html, opt) {
+    const a4 = opt && opt.page === 'a4', w = a4 ? 210 : +S.settings.paper || 80;
+    $('#print-area').innerHTML = a4 ? `<style>@page{size:A4;margin:12mm}#print-area .rc{width:auto;box-shadow:none;margin:0;max-width:none}</style>${html}` : `<style>@page{size:${w}mm auto;margin:0}#print-area .rc{width:${w}mm;box-shadow:none;margin:0;max-width:none}</style>${html}`;
     try {
       if (native && native.print) await native.print({ silent: !!S.settings.silentPrint });
       else if (FS.kind === 'android' && FS.canPrint) {
@@ -879,7 +972,7 @@
   function receiptText(o) {
     const sh = S.settings.shop, L = [sh.name, `${sh.fa} · ${sh.tagline}`, `${sh.phone} · ${sh.insta}`, '------------------------------', `#${o.no}  ${o.table || ''}`, `${fmtDay(o.day)} ${fmtTime(o.at)}`];
     if (o.status === 'void') L.push('*** VOID ***');
-    L.push('------------------------------'); o.items.forEach(i => L.push(`${i.qty} × ${i.fa} (${i.en})  ${I.n(i.qty * i.price)}`));
+    L.push('------------------------------'); o.items.forEach(i => { L.push(`${i.qty} × ${i.fa} (${i.en})  ${I.n(i.qty * (i.price - (i.ld || 0)))}`); const op = lineOptsText(i); if (op) L.push('   ' + op.replace(/&amp;/g, '&')); });
     L.push('------------------------------'); if (o.discount) L.push(`${t('discount')} −${I.n(o.discount)}`); L.push(`${t('total')} ${M(o.total)}`, `${t('pay_by')}: ${payName(o.pay)}`); if (o.note) L.push(`${t('note')}: ${o.note}`); L.push('', sh.footer);
     return L.join('\n');
   }
@@ -891,15 +984,49 @@
       ${fresh ? `<button class="btn ink" data-act="close">${t('next_order')}</button>` : o.status !== 'void' ? `<button class="btn danger quiet" data-act="voidOrder">${t('void_order')}</button>` : ''}</div>
       ${!fresh && o.status !== 'void' ? `<label class="f" id="void-wrap" hidden>${t('void_reason')}<input id="void-reason"></label>` : ''}${o.voidReason ? `<p class="hint">${t('voided')}: ${esc(o.voidReason)}</p>` : ''}`);
   }
-  function reportPrintHTML() {
-    const { kind, anchor } = U.rep; const r = C.report(S, C.period(kind, anchor, cal()).days); const sh = S.settings.shop;
-    const row = (l, v) => `<div class="r"><span>${l}</span><span>${v}</span></div>`;
-    return `<div class="rc" style="--pw:${+S.settings.paper || 80}mm"><div class="c"><div class="nm">${esc(sh.name)}</div><div>${t('reports_title')}</div><div class="sm">${periodLabel(kind, anchor)}</div></div><div class="cut"></div>
-      ${row(t('net_sales'), M(r.net))}${row(t('orders'), I.n(r.orders))}${row(t('avg_order'), M(r.avg))}${row(t('items_sold'), I.n(r.items))}<div class="cut"></div>
-      ${Object.entries(r.byPay).map(([k, v]) => row(payName(k), M(v))).join('')}<div class="cut"></div>
-      ${row(t('discounts'), M(r.discounts))}${row(t('voids'), `${I.n(r.voidCount)} · ${M(r.voidValue)}`)}${row(t('cogs'), M(r.cogs))}${row(t('expenses'), M(r.expenses))}${row(t('waste'), M(r.waste))}
-      <div class="r big"><span>${t('profit')}</span><span>${M(r.profit)}</span></div>${row(t('withdrawals'), M(r.withdrawals))}<div class="cut"></div>
-      ${r.top.slice(0, 10).map(x => row(`${esc(x.fa)}`, `${I.n(x.qty)} · ${I.n(x.amount)}`)).join('')}</div>`;
+  const PRINT_PARTS = ['summary', 'payments', 'days', 'items', 'cats', 'extras', 'profit', 'expenses', 'withdrawals', 'purchases', 'credit'];
+  function reportPrintHTML(parts, wide) {
+    const { kind, anchor } = U.rep, days = C.period(kind, anchor, cal()).days, set = new Set(days);
+    const r = C.report(S, days), sh = S.settings.shop, on = k => parts.includes(k);
+    const row = (l, v, cl) => `<div class="r${cl ? ' ' + cl : ''}"><span>${l}</span><span>${v}</span></div>`;
+    const head = h => `<div class="cut"></div><div class="ph">${h}</div>`;
+    let h = `<div class="c"><div class="nm">${esc(sh.name)}</div><div>${t('reports_title')}</div><div class="sm">${periodLabel(kind, anchor)}</div></div>`;
+    if (on('summary')) h += head(t('pp_summary')) + row(t('net_sales'), M(r.net)) + row(t('orders'), I.n(r.orders)) + row(t('avg_order'), M(r.avg)) + row(t('items_sold'), I.n(r.items));
+    if (on('payments')) h += head(t('pp_payments')) + Object.entries(r.byPay).map(([k, v]) => row(payName(k), M(v))).join('');
+    if (on('days') && kind !== 'day') {
+      const by = {}; for (const [d, v] of Object.entries(r.byDay)) { const k = kind === 'year' ? d.slice(0, 7) : d; by[k] = (by[k] || 0) + v; }
+      h += head(kind === 'year' ? t('pp_months') : t('pp_days')) + Object.keys(by).sort().map(k => row(kind === 'year' ? periodLabel('month', k + '-15') : shortDay(k), M(by[k]))).join('');
+    }
+    if (on('items')) h += head(t('pp_items')) + r.top.map(x => row(`${esc(itemName(x))}`, `${I.n(x.qty)} · ${I.n(x.amount)}`)).join('');
+    if (on('cats')) h += head(t('pp_cats')) + Object.entries(r.byCat).sort((a, b) => b[1] - a[1]).map(([k, v]) => row(esc(I.pick(C.cat(S, k))), M(v))).join('');
+    if (on('extras') && r.extras && r.extras.length) h += head(t('extras')) + r.extras.map(x => row(esc(itemName(x)), `${I.n(x.qty)} · ${I.n(x.amount)}`)).join('');
+    if (on('profit')) h += head(t('pp_profit')) + row(t('net_sales'), M(r.net)) + row(t('discounts'), M(r.discounts)) + row(t('voids'), `${I.n(r.voidCount)} · ${M(r.voidValue)}`) + row(t('cogs'), '−' + M(r.cogs)) + row(t('expenses'), '−' + M(r.expenses)) + row(t('waste'), '−' + M(r.waste)) + row(t('profit'), M(r.profit), 'big');
+    if (on('expenses')) {
+      const ex = S.expenses.filter(e => set.has(e.day)).sort((a, b) => a.at - b.at);
+      h += head(`${t('expenses')} · ${M(r.expenses)}`) + Object.entries(r.byExpense).sort((a, b) => b[1] - a[1]).map(([k, v]) => row(esc(expName(k)), M(v))).join('');
+      if (ex.length && ex.length <= 120) h += `<div class="sub-list">${ex.map(e => row(`${shortDay(e.day)} ${esc(expName(e.cat))}${e.note ? ' · ' + esc(e.note) : ''}`, I.n(e.amount), 'sm')).join('')}</div>`;
+    }
+    if (on('withdrawals')) {
+      const wd = S.withdrawals.filter(w => set.has(w.day)).sort((a, b) => a.at - b.at);
+      const byP = {}; for (const w of wd) byP[w.person] = (byP[w.person] || 0) + w.amount;
+      h += head(`${t('tab_withdrawals')} · ${M(r.withdrawals)}`) + Object.entries(byP).sort((a, b) => b[1] - a[1]).map(([p, v]) => row(esc(p), M(v))).join('');
+      if (wd.length) h += `<div class="sub-list">${wd.map(w => row(`${shortDay(w.day)} ${esc(w.person)}${w.note ? ' · ' + esc(w.note) : ''}`, I.n(w.amount), 'sm')).join('')}</div>`;
+    }
+    if (on('purchases')) {
+      const pu = C.purchases(S, days);
+      h += head(`${t('purchases')} · ${M(pu.total)}`) + pu.byIng.map(b => { const i = C.byId(S.ings, b.ing) || {}; return row(`${esc(ingName(i))} · ${I.q(b.qty)} ${esc(unitName(i.unit))}`, M(b.spent)); }).join('');
+    }
+    if (on('credit')) h += head(t('pp_credit')) + row(t('owed_total'), M(S.customers.reduce((a, c) => a + Math.max(0, c.balance || 0), 0))) + row(t('pp_collected'), M(r.creditCollected || 0)) + S.customers.filter(c => c.balance > 0).sort((a, b) => b.balance - a.balance).map(c => row(esc(c.name), M(c.balance), 'sm')).join('');
+    return `<div class="rc rep${wide ? ' a4' : ''}" style="--pw:${wide ? 190 : +S.settings.paper || 80}mm">${h}<div class="cut"></div><div class="c sm">${fmtDay(today())} ${fmtTime(Date.now())}</div></div>`;
+  }
+  function printPicker() {
+    const sel = S.settings.printParts || ['summary', 'payments', 'items', 'profit'];
+    openSheet('printpick', `<div class="sh"><h2>${t('pp_title')}</h2><button class="x" data-act="close" aria-label="${t('close')}">×</button></div>
+      <p class="hint">${periodLabel(U.rep.kind, U.rep.anchor)}</p>
+      <div class="pp-grid">${PRINT_PARTS.map(k => `<label class="ck pp"><input type="checkbox" class="pp-k" value="${k}" ${sel.includes(k) ? 'checked' : ''}> ${t('pp_' + k)}</label>`).join('')}</div>
+      <div class="row" style="gap:8px"><button class="btn sm quiet" data-act="ppAll" data-id="1">${t('pp_all')}</button><button class="btn sm quiet" data-act="ppAll" data-id="0">${t('pp_none')}</button></div>
+      <div class="f">${t('pp_paper')}<div class="seg" role="group"><button data-act="ppPaper" data-id="roll" aria-pressed="${U.ppPaper !== 'a4'}">${t('pp_roll', { w: I.n(+S.settings.paper || 80) })}</button><button data-act="ppPaper" data-id="a4" aria-pressed="${U.ppPaper === 'a4'}">A4</button></div></div>
+      <div class="actions"><button class="btn go" data-act="ppPrint">${svg('print')}${t('print')}</button></div>`);
   }
   async function saveFile(name, text, mime, folder = 'Exports') {
     try {
@@ -949,13 +1076,26 @@
     cat: id => { U.cat = id; render(); },
     add: (id, el, e) => {
       ripple(el, e);
-      const c = U.cart.find(x => x.id === id); if (c) c.qty++; else U.cart.push({ id, qty: 1 });
+      const c = U.cart.find(x => x.id === id && C.lineKey(x) === id); if (c) c.qty++; else U.cart.push({ id, qty: 1 });
       U.lastAdded = id; const m = C.byId(S.menu, id); buzz(); render(); U.lastAdded = null;
       fly(document.querySelector(`.tile[data-id="${CSS.escape(id)}"]`) || el, m ? m.color : '#F2B632');
     },
     cashQuick: id => { U.ord.received = String(id); render(); },
-    inc: id => { const c = U.cart.find(x => x.id === id); if (c) c.qty++; render(); },
-    dec: id => { const c = U.cart.find(x => x.id === id); if (!c) return; if (--c.qty <= 0) U.cart = U.cart.filter(x => x !== c); render(); },
+    inc: id => { const c = U.cart.find(x => C.lineKey(x) === id); if (c) c.qty++; render(); },
+    dec: id => { const c = U.cart.find(x => C.lineKey(x) === id); if (!c) return; if (--c.qty <= 0) U.cart = U.cart.filter(x => x !== c); render(); },
+    lineOpts: id => { const c = U.cart.find(x => C.lineKey(x) === id); if (!c) return; U.lineEdit = { key: id, ex: (c.ex || []).map(e => e.id || e), rm: (c.rm || []).map(r => r.ing || r), dv: c.dv ? String(c.dv) : '' }; lineSheet(); },
+    lxEx: id => { const L = U.lineEdit; L.ex = L.ex.includes(id) ? L.ex.filter(x => x !== id) : [...L.ex, id]; lineSheet(); },
+    lxRm: id => { const L = U.lineEdit; L.rm = L.rm.includes(id) ? L.rm.filter(x => x !== id) : [...L.rm, id]; lineSheet(); },
+    lxPct: id => { const L = U.lineEdit, c = U.cart.find(x => C.lineKey(x) === L.key), m = c && C.byId(S.menu, c.id); if (!m) return; const unit = +m.price + C.extrasOf(S, L.ex).reduce((a, x) => a + (+x.price || 0), 0); L.dv = String(Math.round(unit * +id / 100)); lineSheet(); },
+    lxBack: () => { U.lineEdit = null; if (narrow() && U.cart.length) ACT.openTicket(); else closeSheet(); },
+    lxSave: () => {
+      const L = U.lineEdit, c = U.cart.find(x => C.lineKey(x) === L.key); if (!c) return ACT.lxBack();
+      c.ex = L.ex.slice(); c.rm = L.rm.slice(); c.dv = Math.max(0, Math.round(C.num(L.dv))) || 0;
+      if (!c.ex.length) delete c.ex; if (!c.rm.length) delete c.rm; if (!c.dv) delete c.dv;
+      const k = C.lineKey(c), twin = U.cart.find(x => x !== c && C.lineKey(x) === k);
+      if (twin) { twin.qty += c.qty; U.cart = U.cart.filter(x => x !== c); }
+      ACT.lxBack(); render();
+    },
     clearcart: (id, el) => armed(el, () => { U.cart = []; U.ord = blankOrder(); render(); }),
     svc: id => { U.ord.service = id; render(); },
     pay: id => { U.ord.pay = id; if (id === 'credit' && !U.ord.customer) ACT.pickCustomer(); render(); },
@@ -971,8 +1111,10 @@
     },
     setCustomer: id => { U.ord.customer = id || null; U.ord.pointsUse = ''; if (!id && U.ord.pay === 'credit') U.ord.pay = 'cash'; closeSheet(); if (U.pickBack) ACT.openTicket(); render(); },
     quickCustomer: () => { const name = val('pk-q').trim(); if (!name) { $('#pk-q').focus(); return; } const c = { id: C.uid('c'), name, phone: '', note: '', balance: 0, points: 0, visits: 0, created: Date.now() }; commit([{ store: 'customers', put: c }]).then(() => ACT.setCustomer(c.id)); },
+    lowHide: () => { U.lowHidden = today() + ':' + C.lowIngs(S).length; render(); },
     checkout: async (id, el) => {
       if (el.disabled) return;
+      const before = new Map(S.ings.map(i => [i.id, C.ingState(i)]));
       let res;
       try { res = C.checkout(S, { cart: U.cart, ...U.ord, discountType: U.ord.dType, discountValue: U.ord.dVal }); }
       catch (e) { toast(t('err_' + (e.code || 'empty')), true); if (e.code === 'credit_needs_customer') ACT.pickCustomer(); return; }
@@ -980,6 +1122,8 @@
       await commit(res.changes);
       U.cart = []; U.ord = blankOrder(); if (U.sheet) closeSheet(); render();
       openReceipt(res.order, true);
+      const crossed = S.ings.filter(i => C.ingState(i) !== 'ok' && before.get(i.id) !== C.ingState(i));
+      if (crossed.length) setTimeout(() => { buzz(); toast(t('low_now', { w: crossed.map(i => `${ingName(i)} (${C.ingState(i) === 'out' ? t('out') : qtyTxt(i)})`).join('، ') }), true); }, 1100);
       if (document.documentElement.dataset.theme === 'glass' && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
         const f = document.createElement('div'); f.className = 'flood'; f.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
         document.body.appendChild(f); setTimeout(() => f.remove(), 1300);
@@ -1003,7 +1147,14 @@
     repPrev: () => { U.rep.anchor = C.shift(U.rep.kind, U.rep.anchor, cal(), -1); U.anim = true; render(); },
     repNext: () => { U.rep.anchor = C.shift(U.rep.kind, U.rep.anchor, cal(), 1); U.anim = true; render(); },
     repNow: () => { U.rep.anchor = today(); U.anim = true; render(); },
-    repPrint: () => printHTML(reportPrintHTML()),
+    repPrint: () => printPicker(),
+    ppAll: id => document.querySelectorAll('.pp-k').forEach(c => { c.checked = id === '1'; }),
+    ppPaper: (id, el) => { U.ppPaper = id; el.parentNode.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b === el))); },
+    ppPrint: async () => {
+      const parts = [...document.querySelectorAll('.pp-k:checked')].map(c => c.value); if (!parts.length) { toast(t('pp_pick'), true); return; }
+      const wide = U.ppPaper === 'a4'; await setSettings({ printParts: parts }); closeSheet();
+      printHTML(reportPrintHTML(parts, wide), wide ? { page: 'a4' } : null);
+    },
     repCsv: () => {
       const days = new Set(C.period(U.rep.kind, U.rep.anchor, cal()).days);
       const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
@@ -1029,7 +1180,18 @@
       const amount = C.num(val('w-amt')), person = val('w-person').trim();
       if (!person) { $('#w-person').focus(); return; } if (!(amount > 0)) { $('#w-amt').focus(); return; }
       const day = val('w-day') || today(); const at = day === today() ? Date.now() : C.fromKey(day).getTime();
-      commit([{ store: 'withdrawals', put: { id: C.uid('wd'), at, day, person, amount, note: val('w-note').trim() } }], t('saved'));
+      if (!val('w-note').trim()) { $('#w-note').focus(); toast(t('reason_needed'), true); return; }
+      commit([{ store: 'withdrawals', put: { id: C.uid('wd'), at, day, person, amount, note: val('w-note').trim(), from: U.wdFrom === 'other' ? 'other' : 'till' } }], t('saved'));
+    },
+    wdFrom: id => { U.wdFrom = id; render(); },
+    buyMonth: id => { U.buyMonth = C.shift('month', U.buyMonth || today(), cal(), +id); render(); },
+    addPurchase: async () => {
+      const ing = val('pu-ing'), qty = C.num(val('pu-qty')), price = C.num(val('pu-price')), paid = val('pu-paid') || 'cash', sup = val('pu-sup').trim();
+      if (!ing) { $('#pu-ing').focus(); return; } if (!(qty > 0)) { $('#pu-qty').focus(); return; } if (!(price >= 0) || val('pu-price') === '') { $('#pu-price').focus(); return; }
+      const day = val('pu-day') || today(), at = day === today() ? Date.now() : C.fromKey(day).getTime() + 12 * 3600e3;
+      const ch = C.adjustStock(S, ing, qty, 'receive', { unitCost: price / qty, supplier: sup, paid, note: sup, asExpense: paid !== 'later' && price > 0, method: paid === 'bank' ? 'bank' : 'cash' }, at);
+      if (sup) { const i = C.byId(S.ings, ing); if (i && !i.supplier) ch[0].put.supplier = sup; }
+      await commit(ch, t('saved'));
     },
     delWithdrawal: (id, el) => armed(el, () => commit([{ store: 'withdrawals', del: id }], t('deleted'))),
     closeDayBtn: () => {
@@ -1046,15 +1208,41 @@
       commit([{ store: 'customers', put: c }], t('saved')).then(closeSheet);
     },
     delCustomer: (id, el) => armed(el, () => commit([{ store: 'customers', del: U.edit.obj.id }], t('deleted')).then(closeSheet)),
+    addDebt: async () => {
+      const c = U.edit.obj, a = C.num(val('p-amt')); if (!(a > 0)) { $('#p-amt').focus(); return; }
+      await commit(C.addDebt(S, c.id, a, val('p-note')), t('saved')); customerSheet(C.byId(S.customers, c.id));
+    },
+    printStatement: () => {
+      const c = C.byId(S.customers, U.edit.obj.id); if (!c) return;
+      const sm = C.customerSummary(S, c.id), sh = S.settings.shop, row = (a, b, cl) => `<div class="r${cl ? ' ' + cl : ''}"><span>${a}</span><span>${b}</span></div>`;
+      const lines = sm.ledger.slice().reverse().map(e => e.type === 'order'
+        ? row(`${shortDay(e.o.day)} #${I.n(e.o.no)} ${e.o.pay === 'credit' ? '(' + t('credit_short') + ')' : ''}`, I.n(e.o.total)) + `<div class="sm">${esc(e.o.items.map(i => `${I.n(i.qty)} ${itemName(i)}`).join('، '))}</div>`
+        : row(`${shortDay(e.p.day)} ${e.type === 'debt' ? t('debt_added') : t('paid_amount')}`, (e.type === 'debt' ? '+' : '−') + I.n(e.p.amount))).join('');
+      printHTML(`<div class="rc" style="--pw:${+S.settings.paper || 80}mm"><div class="c"><div class="nm">${esc(sh.name)}</div><div>${t('statement')}</div><div class="big">${esc(c.name)}</div><div class="sm">${esc(I.d(c.phone || ''))}</div><div class="sm">${fmtDay(today())}</div></div><div class="cut"></div>
+        ${row(t('spent'), M(sm.spent))}${row(t('nav_orders'), I.n(sm.orders))}${row(t('on_credit'), M(sm.onCredit + sm.debtAdded))}${row(t('paid_back'), M(sm.paid))}<div class="cut"></div>${lines}<div class="cut"></div>${row(t('owes'), M(c.balance || 0), 'big')}</div>`);
+    },
     receivePay: () => {
-      const ch = C.receivePayment(S, U.edit.obj.id, val('p-amt'), val('p-method'), '');
+      const ch = C.receivePayment(S, U.edit.obj.id, val('p-amt'), val('p-method'), val('p-note'));
       if (!ch.length) { $('#p-amt').focus(); return; }
       commit(ch, t('payment_saved')).then(() => customerSheet(C.byId(S.customers, U.edit.obj.id)));
     },
     newItem: () => itemSheet(null),
     editItem: id => itemSheet(C.byId(S.menu, id)),
-    addLine: () => { syncItem(); U.edit.obj.recipe.push({ ing: '', qty: '' }); $('#e-recipe').innerHTML = recipeRows(); },
-    rmLine: ix => { syncItem(); U.edit.obj.recipe.splice(+ix, 1); $('#e-recipe').innerHTML = recipeRows(); },
+    dupItem: () => { syncItem(); const c = JSON.parse(JSON.stringify(U.edit.obj)); c.id = C.uid('m'); c.fa = c.fa ? c.fa + ' ' + t('copy_suffix') : ''; c.en = c.en ? c.en + ' (copy)' : ''; c.verify = false; closeSheet(); itemSheet(c, true); toast(t('duplicated')); },
+    newExtra: () => extraSheet(null),
+    editExtra: id => extraSheet((S.settings.extras || []).find(x => x.id === id)),
+    saveExtra: () => {
+      syncExtra(); const x = U.edit.obj;
+      if (!x.fa && !x.en) { $('#x-fa').focus(); return; }
+      const price = C.num(x.price); if (!(price >= 0) || x.price === '') { $('#x-price').focus(); return; }
+      const clean = { ...x, fa: x.fa || x.en, en: x.en || x.fa, price: Math.round(price), recipe: x.recipe.filter(l => l.ing && C.num(l.qty) > 0).map(l => ({ ing: l.ing, qty: C.r3(C.num(l.qty)) })) };
+      const list = (S.settings.extras || []).filter(e => e.id !== x.id); const at = (S.settings.extras || []).findIndex(e => e.id === x.id);
+      list.splice(at < 0 ? list.length : at, 0, clean);
+      setSettings({ extras: list }, t('saved')); closeSheet();
+    },
+    delExtra: (id, el) => armed(el, () => { const xid = U.edit.obj.id; setSettings({ extras: (S.settings.extras || []).filter(e => e.id !== xid) }, t('deleted')); closeSheet(); }),
+    addLine: () => { syncEdit(); U.edit.obj.recipe.push({ ing: '', qty: '' }); $('#e-recipe').innerHTML = recipeRows(); },
+    rmLine: ix => { syncEdit(); U.edit.obj.recipe.splice(+ix, 1); $('#e-recipe').innerHTML = recipeRows(); },
     saveItem: async () => {
       syncItem(); const m = U.edit.obj; const changes = [];
       if (!m.fa && !m.en) { $('#e-fa').focus(); return; }
@@ -1134,6 +1322,7 @@
     setLang: id => setSettings({ lang: id }).then(() => { applyLook(); U.anim = true; render(); }),
     setCal: id => setSettings({ calendar: id }),
     setDigits: id => setSettings({ digits: id }).then(() => { applyLook(); render(); }),
+    setPics: id => setSettings({ pics: id }),
     setTheme: id => setSettings({ theme: id }).then(applyLook),
     saveShop: () => setSettings({ shop: { name: val('st-name').trim() || 'Senso Bar', fa: val('st-fa').trim(), phone: val('st-phone').trim(), insta: val('st-insta').trim(), tagline: val('st-tag').trim(), address: val('st-addr').trim(), footer: val('st-foot').trim() },
       paper: +val('st-paper') || 80, currency: val('st-cur').trim() || '؋', taxRate: C.clamp(C.num(val('st-tax')), 0, 100), silentPrint: !!($('#st-silent') && $('#st-silent').checked) }, t('saved')).then(applyLook),
@@ -1142,6 +1331,7 @@
     backup: () => ACT.backupNow(),
     rcPreset: id => rcSave(r => { r.preset = id; r.body = ''; r.display = ''; r.latin = ''; r.blocks.forEach(b => { b.font = ''; if (b.type === 'divider') delete b.style; }); }),
     rcLang: id => rcSave(r => { r.lang = id; }),
+    rcLogo: (id, el) => rcSave(r => { r.logo = !!el.checked; }),
     rcPaper: id => setSettings({ paper: +id || 80 }),
     rcOn: id => rcSave(r => { const b = rcBlock(r, id); if (b) b.on = b.on === false; }),
     rcOpen: id => { U.rcOpen = U.rcOpen === id ? null : id; render(); },
@@ -1211,6 +1401,7 @@
       const id = el.dataset.id; clearTimeout(rcTextT);
       rcTextT = setTimeout(() => rcSave(r => { const b = rcBlock(r, id); if (b) b.text = el.value.slice(0, 600); }), 350);
     },
+    lxDv: el => { if (!U.lineEdit) return; U.lineEdit.dv = el.value; const c = U.cart.find(x => C.lineKey(x) === U.lineEdit.key), m = c && C.byId(S.menu, c.id); if (!m) return; const unit = +m.price + C.extrasOf(S, U.lineEdit.ex).reduce((a, x) => a + (+x.price || 0), 0), dv = C.clamp(Math.round(C.num(el.value)), 0, unit); $('#lx-unit').innerHTML = `${dv ? `<s>${I.n(unit)}</s> ` : ''}${M(unit - dv)}`; },
     pickQ: el => { const q = el.value.trim().toLowerCase(); $('#pk-list').innerHTML = pickRows(S.customers.filter(c => !q || (c.name || '').toLowerCase().includes(q) || (c.phone || '').includes(q))); },
   };
   const CHANGE = {
@@ -1251,6 +1442,7 @@
       img.src = url; el.value = '';
     },
     eCat: el => { $('#e-newcat').hidden = el.value !== '__new'; },
+    puIng: el => { const i = C.byId(S.ings, el.value); $('#pu-unit').textContent = i ? `(${unitName(i.unit)})` : ''; },
     rIng: el => { const i = C.byId(S.ings, el.value); const u = document.getElementById('r-u-' + el.dataset.id); if (u) u.textContent = i ? unitName(i.unit) : ''; },
     restore: async el => {
       const f = el.files && el.files[0]; if (!f) return;
@@ -1296,6 +1488,17 @@
       if (QLANG && S.settings.lang !== QLANG) { const ch = [{ store: 'settings', put: { ...S.settings, lang: QLANG, digits: QLANG } }]; C.apply(S, ch); await C.save(db, ch); }
       const P = SEED.photos(); const fix = S.menu.filter(m => P[m.id] && (m.photo === undefined || /^img\/items\/.+\.jpg$/.test(m.photo))).map(m => ({ store: 'menu', put: { ...m, photo: P[m.id] } }));
       if (fix.length) { C.apply(S, fix); await C.save(db, fix); }
+      // Hot drinks and teas were guesses from a blurry photo; the handwritten board has the real names and prices.
+      const board = Object.fromEntries(SEED.menu().map(m => [m.id, m]));
+      const fixMenu = S.menu.filter(m => m.verify && board[m.id] && !board[m.id].verify).map(m => ({ store: 'menu', put: { ...m, fa: board[m.id].fa, en: board[m.id].en, price: board[m.id].price, recipe: m.id === 'm-tea-3' ? board[m.id].recipe : m.recipe, verify: false } }));
+      if (fixMenu.length) { C.apply(S, fixMenu); await C.save(db, fixMenu); }
+      const teaCat = S.cats.find(c => c.key === 'tea');
+      if (teaCat && teaCat.fa === 'چای و دمنوش') { const ch = [{ store: 'cats', put: S.cats.map(c => (c.key === 'tea' ? { ...c, fa: 'دم‌نوش‌ها', en: 'Herbal teas' } : c)) }]; C.apply(S, ch); await C.save(db, ch); }
+      if (!S.settings.v23) {
+        const up = { ...S.settings, v23: true, shop: { ...S.settings.shop } };
+        if (up.shop.tagline === 'حس خوب') up.shop.tagline = 'جایی برای لذت بردن از طعم‌های شیرین و نوشیدنی‌های خنک';
+        const ch = [{ store: 'settings', put: up }]; C.apply(S, ch); await C.save(db, ch);
+      }
       if (!S.settings.v22) { // once, on updating to 2.2: the chosen look, receipt design, and 58 mm paper on phones
         const up = { ...S.settings, v22: true };
         if (!DEMO && (!up.theme || up.theme === 'auto')) up.theme = 'glass';

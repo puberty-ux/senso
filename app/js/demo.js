@@ -37,6 +37,11 @@
     const start = s.ings.map(i => ({ ...i }));
     s.settings.sampleStock = false;
     s.settings.openingCash = 1000;
+    s.settings.extras = [ // example extras (made-up prices)
+      { id: 'x-demo-nutella', fa: 'نوتلا اضافه', en: 'Extra Nutella', price: 20, recipe: [{ ing: 'i-nutella', qty: 0.02 }], cats: ['pancakes', 'waffles', 'crepe'], active: true },
+      { id: 'x-demo-icecream', fa: 'یک اسکوپ آیس‌کریم', en: 'Scoop of ice cream', price: 30, recipe: [{ ing: 'i-icecream', qty: 0.06 }], cats: [], active: true },
+      { id: 'x-demo-shot', fa: 'شات اضافه', en: 'Extra shot', price: 30, recipe: [{ ing: 'i-coffee', qty: 0.009 }], cats: ['hot'], active: true },
+    ];
     if (opts.lang === 'en') { s.settings.lang = 'en'; s.settings.digits = 'en'; }
 
     const now = Date.now();

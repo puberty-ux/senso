@@ -1,6 +1,5 @@
-/* Starting data: the Senso Bar menu as printed on the shop's menus.
-   Hot drinks and teas come from a blurry photo of the handwritten board,
-   so they are marked `verify`. Stock amounts and recipes are estimates. */
+/* Starting data: the Senso Bar menu as printed on the shop's menus and the
+   handwritten board (hot drinks and دم‌نوش‌ها). Stock amounts and recipes are estimates. */
 (function (root) {
   'use strict';
   const ING = [
@@ -48,16 +47,16 @@
     ['waffle-senso', 'waffles', 'وافل ویژه سنسو (میوه‌ای)', 'Senso special fruit waffle', 150, '#E2463F', 0, R('batter', .15, 'eggs', 1, 'milk', .08, 'strawberry', .06, 'banana', .06, 'kiwi', .04, 'nutella', .03)],
     ['waffle-nutella', 'waffles', 'وافل موز نوتلا', 'Banana Nutella waffle', 100, '#5A3420', 0, R('batter', .15, 'eggs', 1, 'milk', .08, 'banana', .08, 'nutella', .04)],
     ['crepe', 'crepe', 'کرپ', 'Crepe', 130, '#5A3420', 0, R('crepemix', .12, 'eggs', 1, 'milk', .12, 'banana', .08, 'nutella', .04)],
-    ['espresso-single', 'hot', 'اسپرسو سینگل', 'Single espresso', 60, '#5B3A26', 1, R('coffee', .009)],
-    ['espresso-double', 'hot', 'اسپرسو دبل', 'Double espresso', 80, '#4A2E1D', 1, R('coffee', .018)],
-    ['hot-chocolate', 'hot', 'هات چاکلت', 'Hot chocolate', 90, '#7A4429', 1, R('cocoa', .03, 'milk', .22)],
-    ['masala-chai', 'hot', 'چای ماسالا', 'Masala chai', 80, '#C88A4E', 1, R('blacktea', .005, 'masala', 3, 'milk', .15)],
-    ['saffron-tea', 'hot', 'چای زعفران', 'Saffron tea', 80, '#E59A1D', 1, R('blacktea', .005, 'saffron', .1)],
-    ['herbal-1', 'tea', 'دمنوش (نام را بررسی کنید)', 'Herbal tea (check name)', 80, '#9DBE7A', 1, R('herbal', .006)],
-    ['herbal-calm', 'tea', 'دمنوش آرامش', 'Calming herbal tea', 70, '#B9A3D6', 1, R('herbal', .006)],
-    ['tea-3', 'tea', 'چای (نام را بررسی کنید)', 'Tea (check name)', 90, '#B5653A', 1, R('blacktea', .005)],
-    ['green-tea', 'tea', 'چای سبز', 'Green tea', 40, '#A2C46E', 1, R('greentea', .004)],
-    ['black-tea', 'tea', 'چای سیاه', 'Black tea', 40, '#A2482A', 1, R('blacktea', .005)],
+    ['espresso-single', 'hot', 'اسپرسو سینگل', 'Single espresso', 50, '#5B3A26', 0, R('coffee', .009)],
+    ['espresso-double', 'hot', 'اسپرسو دبل', 'Double espresso', 80, '#4A2E1D', 0, R('coffee', .018)],
+    ['hot-chocolate', 'hot', 'هات چاکلیت', 'Hot chocolate', 90, '#7A4429', 0, R('cocoa', .03, 'milk', .22)],
+    ['masala-chai', 'hot', 'چای ماسالا', 'Masala chai', 80, '#C88A4E', 0, R('blacktea', .005, 'masala', 3, 'milk', .15)],
+    ['saffron-tea', 'hot', 'چای زعفران', 'Saffron tea', 80, '#E59A1D', 0, R('blacktea', .005, 'saffron', .1)],
+    ['herbal-1', 'tea', 'پناه زمستان', 'Winter shelter (herbal)', 80, '#9DBE7A', 0, R('herbal', .006)],
+    ['herbal-calm', 'tea', 'آرامش', 'Calm (herbal)', 70, '#B9A3D6', 0, R('herbal', .006)],
+    ['tea-3', 'tea', 'چای ترش', 'Sour tea (hibiscus)', 60, '#B5303A', 0, R('herbal', .005)],
+    ['green-tea', 'tea', 'چای سبز', 'Green tea', 40, '#A2C46E', 0, R('greentea', .004)],
+    ['black-tea', 'tea', 'چای سیاه', 'Black tea', 40, '#A2482A', 0, R('blacktea', .005)],
   ];
   const PHOTOS = ['shake-vanilla', 'shake-oreo', 'shake-strawberry', 'shake-lotus', 'shake-chocbanana', 'mojito', 'lemonade', 'banana-milk', 'energy-bomb',
     'smoothie-strawberry', 'smoothie-mango', 'smoothie-kiwi', 'smoothie-berry', 'smoothie-banana', 'smoothie-mix',

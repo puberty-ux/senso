@@ -27,7 +27,7 @@
   let seq = 0;
   const bid = () => 'b' + Date.now().toString(36) + (seq++).toString(36);
   const block = (type, extra) => ({ id: bid(), type, on: true, align: '', size: 1, font: '', bold: false, ...(type === 'items' ? { en: true, unit: true } : {}), ...extra });
-  const defaults = preset => ({ v: 1, preset: preset || 'noir', base: 12.5, lh: 1.5, body: '', display: '', latin: '', lang: 'both', blocks: BASE.map(type => block(type)) });
+  const defaults = preset => ({ v: 1, logo: true, preset: preset || 'noir', base: 12.5, lh: 1.5, body: '', display: '', latin: '', lang: 'both', blocks: BASE.map(type => block(type)) });
   /** The receipt settings, filled in where missing. */
   function get(settings) {
     const r = settings && settings.receipt;
@@ -40,7 +40,7 @@
     date: ['Date', 'تاریخ'], time: ['Time', 'ساعت'], customer: ['Customer', 'مشتری'], subtotal: ['Subtotal', 'جمع'], discount: ['Discount', 'تخفیف'],
     points_disc: ['Points', 'امتیاز'], tax: ['Tax', 'مالیات'], total: ['Total', 'جمع کل'], pay: ['Paid by', 'پرداخت'], received: ['Received', 'دریافت'],
     change: ['Change', 'باقی'], points: ['Points', 'امتیاز'], owes: ['Owes', 'قرض'], note: ['Note', 'یادداشت'], void: ['VOID', 'باطل'], credit: ['Credit', 'قرض'],
-    thanks_fa: ['Thank you', 'نوش جان'],
+    thanks_fa: ['Thank you', 'نوش جان'], without: ['no', 'بدون'], each_disc: ['discount', 'تخفیف'],
   };
 
   const svgs = {
@@ -76,16 +76,17 @@
         const faLine = fa && nameFa ? `<div class="nm-fa d">${nameFa}</div>` : '';
         const enLine = en && name ? `<div class="nm-en">${lat(name)}</div>` : '';
         const mark = esc((sh.fa || sh.name || 'S').trim().charAt(0));
+        const logo = R.logo === false ? '' : `<img class="brand-img" src="img/logo-${R.preset === 'noir' ? 'white' : 'black'}.png" alt="">`;
         switch (R.preset) {
-          case 'classic': return `${svgs.ornament(150)}${enLine}${faLine}${svgs.ornament(150)}`;
-          case 'nastaliq': return `<div class="arch">${svgs.arch()}<div class="arch-in">${faLine}${enLine}</div></div>`;
-          case 'noir': return `<div class="inv noir-head"><div class="rmark d">${mark}</div>${enLine}${faLine}</div>`;
-          case 'deco': return `${svgs.fan()}${faLine}${enLine}`;
+          case 'classic': return `${svgs.ornament(150)}${logo}${enLine}${logo ? '' : faLine}${svgs.ornament(150)}`;
+          case 'nastaliq': return `<div class="arch">${svgs.arch()}<div class="arch-in">${logo || faLine}${enLine}</div></div>`;
+          case 'noir': return `<div class="inv noir-head">${logo || `<div class="rmark d">${mark}</div>`}${enLine}${logo ? '' : faLine}</div>`;
+          case 'deco': return `${svgs.fan()}${logo || faLine}${enLine}`;
           case 'seal': {
             const ring = `${(sh.name || 'SENSO').toUpperCase()} ✦ `.repeat(3);
-            return `<div class="seal-row"><div class="seal-names">${faLine}${enLine}</div><svg class="seal" width="104" height="104" viewBox="0 0 112 112" aria-hidden="true"><defs><path id="${uid}" d="M56 56m-40 0a40 40 0 1 1 80 0a40 40 0 1 1-80 0"/></defs><circle cx="56" cy="56" r="53" fill="none" stroke="#000" stroke-width="2.5"/><circle cx="56" cy="56" r="48" fill="none" stroke="#000" stroke-width=".8"/><circle cx="56" cy="56" r="30" fill="none" stroke="#000" stroke-width="1.2"/><text font-size="10.5" letter-spacing="1.6" fill="#000" direction="ltr" style="font-family:var(--rl);direction:ltr;unicode-bidi:embed"><textPath href="#${uid}" textLength="246">${esc(ring)}</textPath></text><text x="56" y="67" text-anchor="middle" font-size="32" fill="#000" style="font-family:var(--rd)">${mark}</text></svg></div>`;
+            return `<div class="seal-row"><div class="seal-names">${logo || faLine}${enLine}</div><svg class="seal" width="104" height="104" viewBox="0 0 112 112" aria-hidden="true"><defs><path id="${uid}" d="M56 56m-40 0a40 40 0 1 1 80 0a40 40 0 1 1-80 0"/></defs><circle cx="56" cy="56" r="53" fill="none" stroke="#000" stroke-width="2.5"/><circle cx="56" cy="56" r="48" fill="none" stroke="#000" stroke-width=".8"/><circle cx="56" cy="56" r="30" fill="none" stroke="#000" stroke-width="1.2"/><text font-size="10.5" letter-spacing="1.6" fill="#000" direction="ltr" style="font-family:var(--rl);direction:ltr;unicode-bidi:embed"><textPath href="#${uid}" textLength="246">${esc(ring)}</textPath></text><text x="56" y="67" text-anchor="middle" font-size="32" fill="#000" style="font-family:var(--rd)">${mark}</text></svg></div>`;
           }
-          default: return `${enLine}${faLine}`;
+          default: return `${logo}${enLine}${logo ? '' : faLine}`;
         }
       },
       tagline: () => (sh.tagline ? `<div class="tag">${esc(sh.tagline)}</div>` : ''),
@@ -106,18 +107,21 @@
           const nm = fa ? esc(i.fa || i.en) : esc(i.en || i.fa);
           const sub = en && fa && b.en && i.en ? lat(esc(i.en)) : '';
           const each = b.unit ? `${n(i.qty)} × ${n(i.price)}` : '';
-          const amt = n(i.qty * i.price);
+          const amt = n(i.qty * (i.price - (i.ld || 0)));
+          const optParts = [...(i.ex || []).map(x => '+ ' + esc(fa ? x.fa || x.en : x.en || x.fa)), ...(i.rm || []).map(r => `${l('without')} ${esc(fa ? r.fa : r.en)}`)];
+          if (i.ld) optParts.push(`${l('each_disc')} −${n(i.ld)}`);
+          const opt = optParts.length ? `<div class="sm opt">${optParts.join(' · ')}</div>` : '';
           switch (P.items) {
-            case 'lead': return `<div class="it"><div class="r1 d"><span>${nm}</span><i class="lead"></i><span class="amt">${amt}</span></div>${sub || each ? `<div class="r sm">${sub || '<span></span>'}<span>${each}</span></div>` : ''}</div>`;
-            case 'badge': case 'ring': return `<div class="it g"><span class="q">${n(i.qty)}</span><div><div class="nm">${nm}</div>${sub || (b.unit ? `<div class="sm">${n(i.price)}</div>` : '')}</div><span class="amt">${amt}</span></div>`;
-            case 'times': return `<div class="it"><div class="r"><span class="nm">${nm} <small>× ${n(i.qty)}</small></span><span class="amt">${amt}</span></div>${sub ? `<div class="sm">${sub}</div>` : ''}</div>`;
-            case 'cols': return `<div class="it c3"><div><div class="nm">${nm}</div>${sub ? `<div class="sm">${sub}</div>` : ''}</div><span class="sm">× ${n(i.qty)}</span><span class="amt">${amt}</span></div>`;
-            default: return `<div class="it"><div class="r"><span class="nm">${nm}</span><span>${amt}</span></div>${sub || each ? `<div class="r sm">${sub || '<span></span>'}<span>${each}</span></div>` : ''}</div>`;
+            case 'lead': return `<div class="it"><div class="r1 d"><span>${nm}</span><i class="lead"></i><span class="amt">${amt}</span></div>${sub || each ? `<div class="r sm">${sub || '<span></span>'}<span>${each}</span></div>` : ''}${opt}</div>`;
+            case 'badge': case 'ring': return `<div class="it g"><span class="q">${n(i.qty)}</span><div><div class="nm">${nm}</div>${sub || (b.unit ? `<div class="sm">${n(i.price)}</div>` : '')}${opt}</div><span class="amt">${amt}</span></div>`;
+            case 'times': return `<div class="it"><div class="r"><span class="nm">${nm} <small>× ${n(i.qty)}</small></span><span class="amt">${amt}</span></div>${sub ? `<div class="sm">${sub}</div>` : ''}${opt}</div>`;
+            case 'cols': return `<div class="it c3"><div><div class="nm">${nm}</div>${sub ? `<div class="sm">${sub}</div>` : ''}${opt}</div><span class="sm">× ${n(i.qty)}</span><span class="amt">${amt}</span></div>`;
+            default: return `<div class="it"><div class="r"><span class="nm">${nm}</span><span>${amt}</span></div>${sub || each ? `<div class="r sm">${sub || '<span></span>'}<span>${each}</span></div>` : ''}${opt}</div>`;
           }
         }).join('')}</div>`;
       },
       totals() {
-        const lines = (o.discount || o.pointsValue || o.tax ? row(l('subtotal'), n(o.sub)) : '') + (o.discount ? row(l('discount'), '−' + n(o.discount)) : '')
+        const lines = (o.discount || o.itemDisc || o.pointsValue || o.tax ? row(l('subtotal'), n(o.sub)) : '') + (o.itemDisc ? row(l('each_disc'), '−' + n(o.itemDisc)) : '') + (o.discount ? row(l('discount'), '−' + n(o.discount)) : '')
           + (o.pointsValue ? row(l('points_disc'), '−' + n(o.pointsValue)) : '') + (o.tax ? row(l('tax'), n(o.tax)) : '');
         return `${lines}<div class="tot"><span class="d">${l('total')}</span><b>${X.money(o.total)}</b></div>`;
       },

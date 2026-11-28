@@ -1,7 +1,7 @@
 {
   "name": "senso-bar",
   "productName": "Senso Bar",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "description": "Offline point of sale and back office for Senso Bar, in Dari and English.",
   "main": "electron/main.js",
   "author": "Senso Bar",

@@ -6,7 +6,7 @@ const app = path.join(__dirname, 'android', 'app');
 const code = parseInt(process.env.VERSION_CODE || '1', 10);
 
 let gradle = fs.readFileSync(path.join(app, 'build.gradle'), 'utf8');
-gradle = gradle.replace(/versionCode\s+\d+/, `versionCode ${code}`).replace(/versionName\s+"[^"]*"/, `versionName "2.2.${code}"`);
+gradle = gradle.replace(/versionCode\s+\d+/, `versionCode ${code}`).replace(/versionName\s+"[^"]*"/, `versionName "2.3.${code}"`);
 gradle += `
 android {
     signingConfigs {

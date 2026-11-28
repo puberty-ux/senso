@@ -88,7 +88,7 @@
   /* ---------- defaults ---------- */
   C.DEFAULT_SETTINGS = {
     lang: 'fa', calendar: 'hijri', digits: 'fa', theme: 'glass', currency: '؋',
-    shop: { name: 'Senso Bar', fa: 'سنسو بار', tagline: 'حس خوب', phone: '0794456022', insta: '@senso_bar_', address: '', footer: 'ممنون از شما · Thank you' },
+    shop: { name: 'Senso Bar', fa: 'سنسو بار', tagline: 'جایی برای لذت بردن از طعم‌های شیرین و نوشیدنی‌های خنک', phone: '0794456022', insta: '@senso_bar_', address: '', footer: 'ممنون از شما · Thank you' },
     paper: 80, silentPrint: false, taxRate: 0, pointsPer100: 1, pointValue: 1,
     ownerPin: '', openingCash: 0, sampleStock: true,
     payMethods: [
@@ -111,7 +111,7 @@
   C.DEFAULT_CATS = [
     ['shakes', 'Shakes', 'شیک ها', 'glass'], ['mocktails', 'Mocktails', 'ماکتیل ها', 'tall'], ['energy', 'Energy drinks', 'مقوی ها', 'glass'],
     ['smoothies', 'Smoothies', 'اسموتی ها', 'glass'], ['pancakes', 'Pancakes', 'پنکیک ها', 'stack'], ['waffles', 'Waffles', 'وافل ها', 'waffle'],
-    ['crepe', 'Crepe', 'کرپ', 'crepe'], ['hot', 'Hot drinks', 'نوشیدنی گرم', 'mug'], ['tea', 'Tea & herbal', 'چای و دمنوش', 'mug'],
+    ['crepe', 'Crepe', 'کرپ', 'crepe'], ['hot', 'Hot drinks', 'نوشیدنی گرم', 'mug'], ['tea', 'Herbal teas', 'دم‌نوش‌ها', 'mug'],
   ].map(([key, en, fa, look], i) => ({ key, en, fa, look, ord: i }));
 
   /* ---------- state ---------- */
@@ -158,11 +158,19 @@
     for (const l of m.recipe) { const i = C.byId(state.ings, l.ing); if (!i || !(l.qty > 0)) continue; n = Math.min(n, Math.floor((+i.qty || 0) / l.qty + 1e-9)); }
     return n === Infinity ? null : Math.max(0, n);
   };
+  /** Extras (add-ons) kept in settings: { id, fa, en, price, recipe: [{ing, qty}], cats: [] (empty = every item) }. */
+  C.extrasOf = (state, ids) => (ids || []).map(e => (state.settings.extras || []).find(x => x.id === (e && e.id ? e.id : e))).filter(Boolean);
+  C.extrasFor = (state, m) => (state.settings.extras || []).filter(x => x.active !== false && (!x.cats || !x.cats.length || x.cats.includes(m.cat)));
+  /** A cart line's identity: the item plus its extras, left-out ingredients and discount. */
+  C.lineKey = c => [c.id, ...(c.ex || []).map(e => e.id || e).sort(), ...(c.rm || []).map(r => '-' + (r.ing || r)).sort(), C.num(c.dv) > 0 ? 'd' + C.num(c.dv) : ''].filter(Boolean).join('|');
   C.usageOf = (lines, state) => {
     const u = {};
+    const add = (ing, q) => { if (q > 0 && ing) u[ing] = C.r3((u[ing] || 0) + q); };
     for (const c of lines) {
       const m = C.byId(state.menu, c.id); if (!m) continue;
-      for (const l of m.recipe || []) if (l.qty > 0 && l.ing) u[l.ing] = C.r3((u[l.ing] || 0) + l.qty * c.qty);
+      const rm = new Set((c.rm || []).map(r => r.ing || r));
+      for (const l of m.recipe || []) if (!rm.has(l.ing)) add(l.ing, l.qty * c.qty);
+      for (const x of C.extrasOf(state, c.ex)) for (const l of x.recipe || []) add(l.ing, l.qty * c.qty);
     }
     return u;
   };
@@ -180,19 +188,32 @@
       const m = C.byId(state.menu, c.id);
       if (!m) { const e = new Error('item_gone'); e.code = 'item_gone'; throw e; }
       const qty = Math.max(1, Math.floor(c.qty));
-      lines.push({ id: m.id, fa: m.fa, en: m.en, cat: m.cat, price: +m.price, cost: C.itemCost(m, state), qty });
+      const ex = C.extrasOf(state, c.ex);
+      const rmIds = (c.rm || []).map(r => r.ing || r).filter(id => (m.recipe || []).some(l => l.ing === id));
+      const ingCost = id => { const i = C.byId(state.ings, id); return i && i.cost ? +i.cost : 0; };
+      const exCost = ex.reduce((s, x) => s + (x.recipe || []).reduce((a, l) => a + l.qty * ingCost(l.ing), 0), 0);
+      const rmCost = +m.cost > 0 ? 0 : rmIds.reduce((s, id) => s + (m.recipe || []).filter(l => l.ing === id).reduce((a, l) => a + l.qty * ingCost(id), 0), 0);
+      const price = +m.price + ex.reduce((s, x) => s + (+x.price || 0), 0);
+      const line = { id: m.id, fa: m.fa, en: m.en, cat: m.cat, price, cost: C.r2(C.itemCost(m, state) + exCost - rmCost), qty };
+      if (ex.length) line.ex = ex.map(x => ({ id: x.id, fa: x.fa, en: x.en, price: +x.price || 0 }));
+      if (rmIds.length) line.rm = rmIds.map(id => { const i = C.byId(state.ings, id); return { ing: id, fa: i ? i.nameFa || i.name : id, en: i ? i.name || i.nameFa : id }; });
+      const ld = C.clamp(Math.round(C.num(c.dv)), 0, price); // discount on each of this item
+      if (ld) line.ld = ld;
+      lines.push(line);
     }
     const sub = lines.reduce((s, l) => s + l.price * l.qty, 0);
+    const itemDisc = lines.reduce((s, l) => s + (l.ld || 0) * l.qty, 0);
+    const after = sub - itemDisc;
     const dv = Math.max(0, C.num(o.discountValue));
-    let discount = o.discountType === 'pct' ? Math.round(sub * Math.min(dv, 100) / 100) : Math.round(dv);
-    discount = C.clamp(discount, 0, sub);
+    let discount = o.discountType === 'pct' ? Math.round(after * Math.min(dv, 100) / 100) : Math.round(dv);
+    discount = C.clamp(discount, 0, after);
     const cust = o.customer ? C.byId(state.customers, o.customer) : null;
     const pointsUse = cust ? C.clamp(Math.floor(C.num(o.pointsUse)), 0, cust.points || 0) : 0;
-    const pointsValue = C.clamp(pointsUse * (+set.pointValue || 0), 0, sub - discount);
-    const taxable = sub - discount - pointsValue;
+    const pointsValue = C.clamp(pointsUse * (+set.pointValue || 0), 0, after - discount);
+    const taxable = after - discount - pointsValue;
     const tax = Math.round(taxable * (+set.taxRate || 0) / 100);
     const total = taxable + tax;
-    return { lines, sub, discount, pointsUse: pointsValue > 0 ? pointsUse : 0, pointsValue, tax, total, cust };
+    return { lines, sub, itemDisc, discount, pointsUse: pointsValue > 0 ? pointsUse : 0, pointsValue, tax, total, cust };
   };
 
   /** Complete a sale: returns {order, changes}. */
@@ -209,7 +230,7 @@
     const received = pay === 'cash' ? Math.max(C.num(o.received), 0) : 0;
     const pointsEarned = p.cust ? Math.floor(p.total / 100) * (+state.settings.pointsPer100 || 0) : 0;
     const order = {
-      id: C.uid('o'), no, at: now, day, items: p.lines, sub: p.sub, discount: p.discount,
+      id: C.uid('o'), no, at: now, day, items: p.lines, sub: p.sub, itemDisc: p.itemDisc, discount: p.discount,
       pointsUsed: p.pointsUse, pointsValue: p.pointsValue, tax: p.tax, total: p.total, cogs,
       pay, received, change: received ? Math.max(0, received - p.total) : 0,
       service: o.service || 'dine', table: String(o.table || '').slice(0, 40), note: String(o.note || '').slice(0, 300),
@@ -250,6 +271,36 @@
     const pay = { id: C.uid('pay'), customer: custId, at: now, day: C.dayKey(now), amount: a, method: method || 'cash', note: String(note || '').slice(0, 200) };
     return [{ store: 'payments', put: pay }, { store: 'customers', put: { ...c, balance: C.r2((+c.balance || 0) - a) } }];
   };
+  /** Debt from before the app, or given outside a sale: raises what the customer owes. */
+  C.addDebt = (state, custId, amount, note, now = Date.now()) => {
+    const c = C.byId(state.customers, custId); const a = C.r2(C.num(amount));
+    if (!c || !(a > 0)) return [];
+    const rec = { id: C.uid('debt'), kind: 'debt', customer: custId, at: now, day: C.dayKey(now), amount: a, method: 'debt', note: String(note || '').slice(0, 200) };
+    return [{ store: 'payments', put: rec }, { store: 'customers', put: { ...c, balance: C.r2((+c.balance || 0) + a) } }];
+  };
+  /** Everything about one customer: totals and a dated ledger with the balance after each step. */
+  C.customerSummary = (state, custId) => {
+    const orders = state.orders.filter(o => o.customer === custId && o.status !== 'void');
+    const pays = state.payments.filter(p => p.customer === custId);
+    const ev = [
+      ...orders.map(o => ({ at: o.at, type: 'order', o, credit: o.pay === 'credit' ? o.total : 0 })),
+      ...pays.map(p => ({ at: p.at, type: p.kind === 'debt' ? 'debt' : 'pay', p, credit: p.kind === 'debt' ? p.amount : -p.amount })),
+    ].sort((a, b) => a.at - b.at);
+    const c = C.byId(state.customers, custId);
+    // start from what the stored balance implies, so older records without history still add up
+    const moved = ev.reduce((s, e) => s + e.credit, 0);
+    let bal = C.r2((c ? +c.balance || 0 : 0) - moved);
+    const opening = bal;
+    for (const e of ev) { bal = C.r2(bal + e.credit); e.balance = bal; }
+    return {
+      orders: orders.length, spent: C.r2(orders.reduce((s, o) => s + o.total, 0)),
+      onCredit: C.r2(orders.filter(o => o.pay === 'credit').reduce((s, o) => s + o.total, 0)),
+      paid: C.r2(pays.filter(p => p.kind !== 'debt').reduce((s, p) => s + p.amount, 0)),
+      debtAdded: C.r2(pays.filter(p => p.kind === 'debt').reduce((s, p) => s + p.amount, 0)),
+      items: orders.reduce((s, o) => s + o.items.reduce((a, i) => a + i.qty, 0), 0),
+      last: orders.length ? Math.max(...orders.map(o => o.at)) : 0, opening, ledger: ev.reverse(),
+    };
+  };
   C.adjustStock = (state, ingId, delta, kind, opts = {}, now = Date.now()) => {
     const i = C.byId(state.ings, ingId); if (!i) return [];
     const d = C.r3(delta);
@@ -257,20 +308,32 @@
     const moved = C.r3(qty - (+i.qty || 0));
     const unitCost = opts.unitCost != null && opts.unitCost !== '' ? C.num(opts.unitCost) : (+i.cost || 0);
     const changes = [{ store: 'ings', put: { ...i, qty, cost: kind === 'receive' && unitCost > 0 ? unitCost : i.cost } }];
-    changes.push({ store: 'stockLog', put: { id: C.uid('sl'), at: now, day: C.dayKey(now), ing: ingId, kind, delta: moved, value: C.r2(Math.abs(moved) * unitCost), note: String(opts.note || '').slice(0, 200) } });
+    const log = { id: C.uid('sl'), at: now, day: C.dayKey(now), ing: ingId, kind, delta: moved, value: C.r2(Math.abs(moved) * unitCost), note: String(opts.note || '').slice(0, 200) };
+    if (opts.supplier) log.supplier = String(opts.supplier).slice(0, 80);
+    if (kind === 'receive' && opts.paid) log.paid = opts.paid; // cash | bank | later
+    changes.push({ store: 'stockLog', put: log });
     if (kind === 'receive' && opts.asExpense && moved > 0 && unitCost > 0) {
-      changes.push({ store: 'expenses', put: { id: C.uid('ex'), at: now, day: C.dayKey(now), cat: 'supplies', amount: C.r2(moved * unitCost), method: opts.method || 'cash', note: `${i.name} ${moved} ${i.unit}` } });
+      changes.push({ store: 'expenses', put: { id: C.uid('ex'), at: now, day: C.dayKey(now), cat: 'supplies', amount: C.r2(moved * unitCost), method: opts.method || 'cash', note: `${i.nameFa || i.name} ${moved} ${i.unit}${opts.supplier ? ' · ' + opts.supplier : ''}`, purchase: log.id } });
     }
     return changes;
+  };
+
+  /** Ingredients bought in a period: each purchase, and totals per ingredient. */
+  C.purchases = (state, days) => {
+    const set = new Set(days);
+    const list = state.stockLog.filter(l => l.kind === 'receive' && set.has(l.day) && l.delta > 0).sort((a, b) => b.at - a.at);
+    const by = {};
+    for (const l of list) { const b = by[l.ing] || (by[l.ing] = { ing: l.ing, qty: 0, spent: 0, times: 0 }); b.qty = C.r3(b.qty + l.delta); b.spent = C.r2(b.spent + (l.value || 0)); b.times++; }
+    return { list, byIng: Object.values(by).sort((a, b) => b.spent - a.spent), total: C.r2(list.reduce((s, l) => s + (l.value || 0), 0)) };
   };
 
   /** Cash that should be in the drawer at the end of `day`. */
   C.cashSummary = (state, day, opening) => {
     const live = state.orders.filter(o => o.day === day && o.status !== 'void');
     const cashSales = live.filter(o => o.pay === 'cash').reduce((s, o) => s + o.total, 0);
-    const cashIn = state.payments.filter(p => p.day === day && p.method === 'cash').reduce((s, p) => s + p.amount, 0);
+    const cashIn = state.payments.filter(p => p.day === day && p.method === 'cash' && p.kind !== 'debt').reduce((s, p) => s + p.amount, 0);
     const cashExp = state.expenses.filter(e => e.day === day && e.method === 'cash').reduce((s, e) => s + e.amount, 0);
-    const out = state.withdrawals.filter(w => w.day === day).reduce((s, w) => s + w.amount, 0);
+    const out = state.withdrawals.filter(w => w.day === day && w.from !== 'other').reduce((s, w) => s + w.amount, 0); // only money taken from the till
     const open = C.num(opening);
     return { opening: open, cashSales, cashIn, cashExp, withdrawals: out, expected: C.r2(open + cashSales + cashIn - cashExp - out) };
   };
@@ -283,12 +346,12 @@
     const voids = all.filter(o => o.status === 'void');
     const sum = (a, f) => a.reduce((s, x) => s + (+f(x) || 0), 0);
     const r = {
-      orders: live.length, gross: sum(live, o => o.sub), discounts: sum(live, o => o.discount + (o.pointsValue || 0)), tax: sum(live, o => o.tax || 0),
+      orders: live.length, gross: sum(live, o => o.sub), discounts: sum(live, o => o.discount + (o.itemDisc || 0) + (o.pointsValue || 0)), tax: sum(live, o => o.tax || 0),
       net: sum(live, o => o.total), cogs: sum(live, o => o.cogs || 0), items: sum(live, o => o.items.reduce((s, i) => s + i.qty, 0)),
       voidCount: voids.length, voidValue: sum(voids, o => o.total),
       creditSales: sum(live.filter(o => o.pay === 'credit'), o => o.total),
-      creditCollected: sum(state.payments.filter(p => set.has(p.day)), p => p.amount),
-      byPay: {}, byService: {}, byCat: {}, items_: {}, hours: {}, byDay: {},
+      creditCollected: sum(state.payments.filter(p => set.has(p.day) && p.kind !== 'debt'), p => p.amount),
+      byPay: {}, byService: {}, byCat: {}, items_: {}, extras_: {}, hours: {}, byDay: {},
     };
     for (const o of live) {
       r.byPay[o.pay] = (r.byPay[o.pay] || 0) + o.total;
@@ -296,13 +359,16 @@
       r.hours[C.hour(o.at)] = (r.hours[C.hour(o.at)] || 0) + o.total;
       r.byDay[o.day] = (r.byDay[o.day] || 0) + o.total;
       for (const i of o.items) {
-        r.byCat[i.cat] = (r.byCat[i.cat] || 0) + i.price * i.qty;
+        const amt = (i.price - (i.ld || 0)) * i.qty;
+        r.byCat[i.cat] = (r.byCat[i.cat] || 0) + amt;
         const t = r.items_[i.id] || (r.items_[i.id] = { id: i.id, fa: i.fa, en: i.en, qty: 0, amount: 0 });
-        t.qty += i.qty; t.amount += i.price * i.qty;
+        t.qty += i.qty; t.amount += amt;
+        for (const x of i.ex || []) { const k = 'x:' + x.id; const e = r.extras_[k] || (r.extras_[k] = { id: x.id, fa: x.fa, en: x.en, qty: 0, amount: 0 }); e.qty += i.qty; e.amount += x.price * i.qty; }
       }
     }
     r.top = Object.values(r.items_).sort((a, b) => b.qty - a.qty || b.amount - a.amount);
     delete r.items_;
+    r.extras = Object.values(r.extras_).sort((a, b) => b.qty - a.qty); delete r.extras_;
     const ex = state.expenses.filter(e => set.has(e.day));
     r.expenses = sum(ex, e => e.amount);
     r.byExpense = {}; for (const e of ex) r.byExpense[e.cat] = (r.byExpense[e.cat] || 0) + e.amount;
