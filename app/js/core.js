@@ -87,7 +87,7 @@
 
   /* ---------- defaults ---------- */
   C.DEFAULT_SETTINGS = {
-    lang: 'fa', calendar: 'hijri', digits: 'fa', theme: 'auto', currency: '؋',
+    lang: 'fa', calendar: 'hijri', digits: 'fa', theme: 'glass', currency: '؋',
     shop: { name: 'Senso Bar', fa: 'سنسو بار', tagline: 'حس خوب', phone: '0794456022', insta: '@senso_bar_', address: '', footer: 'ممنون از شما · Thank you' },
     paper: 80, silentPrint: false, taxRate: 0, pointsPer100: 1, pointValue: 1,
     ownerPin: '', openingCash: 0, sampleStock: true,

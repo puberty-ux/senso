@@ -91,7 +91,7 @@
     // settings
     settings_title: ['Settings', 'تنظیمات'], language: ['Language', 'زبان'], calendar: ['Calendar', 'تقویم'], hijri: ['Solar Hijri (Afghan)', 'هجری شمسی'],
     gregorian: ['Gregorian', 'میلادی'], digits: ['Numbers', 'اعداد'], digits_fa: ['Persian ۱۲۳', 'فارسی ۱۲۳'], digits_en: ['Western 123', 'انگلیسی 123'],
-    theme: ['Look', 'ظاهر'], theme_auto: ['Match device', 'مطابق دستگاه'], theme_dark: ['Dark', 'تاریک'], theme_light: ['Light', 'روشن'],
+    theme: ['Look', 'ظاهر'], theme_glass: ['Clear glass', 'شیشه‌ای'], theme_auto: ['Match device', 'مطابق دستگاه'], theme_dark: ['Dark', 'تاریک'], theme_light: ['Light', 'روشن'],
     shop_info: ['Shop and receipt', 'معلومات کافه و رسید'], shop_name: ['Shop name', 'نام کافه'], tagline: ['Tagline', 'شعار'], address: ['Address', 'آدرس'],
     receipt_footer: ['Receipt footer', 'پایین رسید'], paper: ['Receipt paper', 'کاغذ رسید'], silent_print: ['Print straight to the printer (no dialog)', 'چاپ مستقیم بدون پنجره'],
     tax_rate: ['Tax %', 'فیصدی مالیات'], loyalty: ['Loyalty points', 'امتیاز مشتری'], points_per_100: ['Points per 100 spent', 'امتیاز برای هر ۱۰۰'],

@@ -147,7 +147,8 @@
     I.setup(set.lang, set.digits);
     document.documentElement.lang = set.lang === 'fa' ? 'fa' : 'en';
     document.documentElement.dir = set.lang === 'fa' ? 'rtl' : 'ltr';
-    if (set.theme === 'dark' || set.theme === 'light') document.documentElement.dataset.theme = set.theme; else delete document.documentElement.dataset.theme;
+    if (set.theme === 'dark' || set.theme === 'light' || set.theme === 'glass') document.documentElement.dataset.theme = set.theme;
+    const tc = document.querySelector('meta[name=theme-color]'); if (tc) tc.content = set.theme === 'glass' ? '#E9EEF0' : '#1A1714'; else delete document.documentElement.dataset.theme;
     document.title = set.shop.name;
   }
   function render() {
@@ -168,7 +169,8 @@
     const n = U.cart.reduce((s, c) => s + c.qty, 0);
     $('#orderbar').hidden = !(U.tab === 'sell' && n);
     $('#ob-n').textContent = t('items_n', { n: I.n(n), c: n }); $('#ob-go').textContent = t('review_order');
-    if (n) $('#ob-t').textContent = M(safePrice().total);
+    if (n) { const tt = M(safePrice().total), ob = $('#ob-t'); if (ob.textContent !== tt) { ob.textContent = tt; ob.classList.remove('tick'); void ob.offsetWidth; ob.classList.add('tick'); } }
+    const tk = document.querySelector('.tk-tot > :last-child'); if (tk) { const v = tk.textContent; if (U.tkTot !== undefined && U.tkTot !== v) tk.classList.add('tickb'); U.tkTot = v; } else U.tkTot = undefined;
     if (U.sheet === 'ticket') { if (!U.cart.length) closeSheet(); else $('#sheet .sheet').innerHTML = dots(`<div class="sh"><h2>${t('new_order')}</h2><button class="x" data-act="close" aria-label="${t('close')}">×</button></div>${ticketBody()}`); }
     const tkNew = document.querySelector('.tk-scroll');
     if (tkNew) { tkNew.scrollTop = tkTop; const nl = tkNew.querySelector('.tl.new'); if (nl) { const top = nl.offsetTop - tkNew.offsetTop; if (top < tkNew.scrollTop || top + nl.offsetHeight > tkNew.scrollTop + tkNew.clientHeight) tkNew.scrollTop = top - 8; } }
@@ -302,6 +304,14 @@
     ], { duration: 520, easing: 'cubic-bezier(.3,.7,.4,1)' }).onfinish = () => {
       dot.remove(); target.classList.remove('bump'); void target.offsetWidth; target.classList.add('bump');
     };
+  }
+
+  function ripple(el, e) {
+    if (!el || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const r = el.getBoundingClientRect(), box = document.createElement('div'), i = document.createElement('i');
+    box.className = 'ripple-box'; Object.assign(box.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' });
+    i.style.left = (e && e.clientX ? e.clientX - r.left : r.width / 2) + 'px'; i.style.top = (e && e.clientY ? e.clientY - r.top : r.height / 2) + 'px';
+    box.appendChild(i); document.body.appendChild(box); setTimeout(() => box.remove(), 700);
   }
 
   /* ---------- ORDERS ---------- */
@@ -639,7 +649,7 @@
       <div class="f">${t('language')}${seg('setLang', s.lang, [['fa', 'دری'], ['en', 'English']])}</div>
       <div class="f">${t('calendar')}${seg('setCal', s.calendar, [['hijri', t('hijri')], ['greg', t('gregorian')]])}</div>
       <div class="f">${t('digits')}${seg('setDigits', s.digits, [['fa', t('digits_fa')], ['en', t('digits_en')]])}</div>
-      <div class="f">${t('theme')}${seg('setTheme', s.theme, [['auto', t('theme_auto')], ['dark', t('theme_dark')], ['light', t('theme_light')]])}</div>
+      <div class="f">${t('theme')}${seg('setTheme', s.theme, [['glass', t('theme_glass')], ['auto', t('theme_auto')], ['dark', t('theme_dark')], ['light', t('theme_light')]])}</div>
     </div></div>
     <div class="card"><h3>${t('shop_info')}</h3><div class="form" style="margin-top:10px">
       <div class="two"><label class="f">${t('shop_name')}<input id="st-name" value="${esc(sh.name)}"></label><label class="f">${t('name_fa')}<input id="st-fa" dir="rtl" value="${esc(sh.fa)}"></label></div>
@@ -934,10 +944,11 @@
     more: () => openSheet('more', `<div class="sh"><h2>${t('nav_more')}</h2><button class="x" data-act="close" aria-label="${t('close')}">×</button></div><div class="more-grid">${['customers', 'menu', 'stock', 'buy', 'make', 'backup', 'settings'].map(k => `<button data-act="moreGo" data-id="${k}">${svg(k)}${t('nav_' + k)}</button>`).join('')}</div>`),
     moreGo: id => { closeSheet(); ACT.tab(id); },
     lang: () => setSettings({ lang: S.settings.lang === 'fa' ? 'en' : 'fa', digits: S.settings.lang === 'fa' ? 'en' : 'fa', calendar: S.settings.lang === 'fa' ? S.settings.calendar : 'hijri' }).then(() => { applyLook(); U.anim = true; render(); }),
-    theme: () => { const dark = document.documentElement.dataset.theme ? document.documentElement.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches; setSettings({ theme: dark ? 'light' : 'dark' }).then(applyLook); },
+    theme: () => { const cur_ = document.documentElement.dataset.theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'); setSettings({ theme: { glass: 'dark', dark: 'light', light: 'glass' }[cur_] || 'glass' }).then(applyLook); },
     close: () => closeSheet(),
     cat: id => { U.cat = id; render(); },
-    add: (id, el) => {
+    add: (id, el, e) => {
+      ripple(el, e);
       const c = U.cart.find(x => x.id === id); if (c) c.qty++; else U.cart.push({ id, qty: 1 });
       U.lastAdded = id; const m = C.byId(S.menu, id); buzz(); render(); U.lastAdded = null;
       fly(document.querySelector(`.tile[data-id="${CSS.escape(id)}"]`) || el, m ? m.color : '#F2B632');
@@ -969,6 +980,10 @@
       await commit(res.changes);
       U.cart = []; U.ord = blankOrder(); if (U.sheet) closeSheet(); render();
       openReceipt(res.order, true);
+      if (document.documentElement.dataset.theme === 'glass' && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        const f = document.createElement('div'); f.className = 'flood'; f.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+        document.body.appendChild(f); setTimeout(() => f.remove(), 1300);
+      }
     },
     hold: () => { const p = { id: C.uid('h'), at: Date.now(), cart: U.cart.map(c => ({ ...c })), ord: { ...U.ord } }; if (U.ord.parkedId) p.id = U.ord.parkedId; commit([{ store: 'parked', put: p }], t('order_held')).then(() => { U.cart = []; U.ord = blankOrder(); if (U.sheet) closeSheet(); render(); }); },
     resume: id => { const p = C.byId(S.parked, id); if (!p) return; U.cart = p.cart.map(c => ({ ...c })).filter(c => C.byId(S.menu, c.id)); U.ord = { ...blankOrder(), ...p.ord, parkedId: p.id }; render(); },
@@ -1281,6 +1296,13 @@
       if (QLANG && S.settings.lang !== QLANG) { const ch = [{ store: 'settings', put: { ...S.settings, lang: QLANG, digits: QLANG } }]; C.apply(S, ch); await C.save(db, ch); }
       const P = SEED.photos(); const fix = S.menu.filter(m => P[m.id] && (m.photo === undefined || /^img\/items\/.+\.jpg$/.test(m.photo))).map(m => ({ store: 'menu', put: { ...m, photo: P[m.id] } }));
       if (fix.length) { C.apply(S, fix); await C.save(db, fix); }
+      if (!S.settings.v22) { // once, on updating to 2.2: the chosen look, receipt design, and 58 mm paper on phones
+        const up = { ...S.settings, v22: true };
+        if (!DEMO && (!up.theme || up.theme === 'auto')) up.theme = 'glass';
+        if (!up.receipt) up.receipt = RC.defaults('noir');
+        if (FS.kind === 'android' && +up.paper === 80) up.paper = 58;
+        const ch = [{ store: 'settings', put: up }]; C.apply(S, ch); await C.save(db, ch);
+      }
       if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
     } catch (e) {
       console.error(e); db = null; S = DEMO ? window.SensoDemo.build(C, SEED, { lang: QLANG }) : seedState();

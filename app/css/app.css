@@ -633,3 +633,46 @@ legend{color:var(--muted);font-size:13.5px;padding:0 6px}
 @font-face{font-family:'Inter Tight';src:url('../fonts/inter-tight-latin-800.woff2') format('woff2');font-weight:800;font-style:normal;font-display:swap;unicode-range:U+0000-00FF,U+2000-206F,U+2212,U+2726}
 .rc .it .nm{font-size:inherit;letter-spacing:0}
 .rce input[type=range],.blk-o input[type=range]{accent-color:var(--stool);width:100%}
+
+/* v2.2 "Clear glass" look: light frosted panels over soft colour, calm motion */
+:root[data-theme="glass"]{
+  --board:#E9EEF0; --surface:rgba(255,255,255,.64); --raised:rgba(255,255,255,.58); --sunk:rgba(29,43,51,.06); --line:rgba(29,43,51,.11);
+  --chalk:#1D2B33; --muted:#4C5F69; --faint:#73848D;
+  --stool:#0F7C78; --stool-ink:#FFFFFF; --stool-soft:rgba(15,124,120,.14);
+  --paper:rgba(255,255,255,.86); --paper-ink:#1D2B33; --paper-line:rgba(29,43,51,.16);
+  --ok:#2F7D4A; --ok-soft:#DCEFE1; --warn:#8F5308; --warn-soft:#F7E6C9; --bad:#B23B2C; --bad-soft:#F6DCD6; --info:#2D5C8A; --info-soft:#DCE7F2;
+  --plate:rgba(255,255,255,.75); --halo:24%; --shadow:0 20px 44px rgba(29,43,51,.13); color-scheme:light;
+  --glass-edge:rgba(255,255,255,.8); --blur:blur(18px) saturate(160%);
+}
+[data-theme="glass"] body{background:#E9EEF0}
+[data-theme="glass"] body::before{content:"";position:fixed;inset:-10%;z-index:-1;pointer-events:none;
+  background:radial-gradient(38% 34% at 88% 4%,#9BE7D8 0,rgba(155,231,216,0) 70%),radial-gradient(34% 34% at 4% 52%,#FFC9A8 0,rgba(255,201,168,0) 70%),radial-gradient(40% 38% at 96% 98%,#CDB8FF 0,rgba(205,184,255,0) 70%);
+  animation:glassDrift 22s ease-in-out infinite alternate}
+@keyframes glassDrift{to{transform:translate(2%,3%) scale(1.06)}}
+[data-theme="glass"] .card,[data-theme="glass"] .tile,[data-theme="glass"] .blk,[data-theme="glass"] .xrow,[data-theme="glass"] .bk-path{border-color:var(--glass-edge);box-shadow:0 1px 0 rgba(255,255,255,.6) inset,0 10px 30px rgba(29,43,51,.06)}
+[data-theme="glass"] .rail,[data-theme="glass"] .sheet,[data-theme="glass"] #orderbar button,[data-theme="glass"] .ticket,[data-theme="glass"] .mobile-top{-webkit-backdrop-filter:var(--blur);backdrop-filter:var(--blur)}
+[data-theme="glass"] .rail{border-color:var(--glass-edge);background:rgba(255,255,255,.55)}
+[data-theme="glass"] .sheet{background:rgba(255,255,255,.8);border-color:var(--glass-edge)}
+[data-theme="glass"] #sheet{background:rgba(233,238,240,.5);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
+[data-theme="glass"] .tile{background:rgba(255,255,255,.6)}
+[data-theme="glass"] .tile .tfa{font-family:var(--f-body);font-weight:700;font-size:16.5px}
+[data-theme="glass"] .tile.in{border-color:var(--stool);box-shadow:inset 0 0 0 1px var(--stool),0 10px 30px rgba(15,124,120,.14)}
+[data-theme="glass"] .tile.in .art.photo{background:radial-gradient(circle at 50% 64%,rgba(15,124,120,.16) 0 46%,transparent 47%)}
+[data-theme="glass"] .head h1{font-weight:300;letter-spacing:0}
+[data-theme="glass"] .mark{background:#1D2B33;color:#fff}
+[data-theme="glass"] .view{animation:glassIn .45s cubic-bezier(.2,1,.3,1) both}
+@keyframes glassIn{from{opacity:0;transform:translateY(12px);filter:blur(5px)}to{opacity:1;transform:none;filter:none}}
+[data-theme="glass"] .sheet{animation:glassSheet .5s cubic-bezier(.2,1,.3,1) both}
+@keyframes glassSheet{from{opacity:0;transform:translateY(30px) scale(.97)}}
+/* tap ripple and total tick (any look; strongest in glass) */
+.ripple-box{position:fixed;z-index:60;pointer-events:none;overflow:hidden;border-radius:22px}
+.ripple-box i{position:absolute;width:40px;height:40px;margin:-20px 0 0 -20px;border-radius:50%;background:var(--stool);opacity:.35;animation:ripple .65s ease-out forwards}
+@keyframes ripple{to{transform:scale(9);opacity:0}}
+.tick{display:inline-block;animation:tick .45s cubic-bezier(.2,1,.3,1)}
+.tickb{animation:tick .45s cubic-bezier(.2,1,.3,1)}
+@keyframes tick{from{transform:translateY(60%);opacity:0;filter:blur(3px)}to{transform:none;opacity:1;filter:none}}
+.flood{position:fixed;inset:0;z-index:70;pointer-events:none;background:var(--stool);color:var(--stool-ink);display:grid;place-items:center;animation:flood .5s cubic-bezier(.2,1,.3,1) forwards,floodOut .35s .85s ease-in forwards}
+.flood svg{width:84px;height:84px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;animation:glassIn .5s .2s both cubic-bezier(.2,1,.3,1)}
+@keyframes flood{from{clip-path:circle(0 at 50% 92%)}to{clip-path:circle(150% at 50% 92%)}}
+@keyframes floodOut{to{opacity:0}}
+@media (prefers-reduced-motion: reduce){[data-theme="glass"] body::before,.ripple-box i,.tick,.flood,[data-theme="glass"] .view{animation:none!important}.flood{display:none}}

@@ -40,7 +40,7 @@ Every push to `main` builds new Windows and Android downloads automatically (Git
 | **Make** · تهیه | Check whether there's enough to make a batch, and the day's prep list. |
 | **Backup** · پشتیبان | Choose where backups go (another drive, a flash drive, an SD card), save a backup now or a copy anywhere, automatic daily backups, restore any backup after seeing what's in it (a safety copy of the current data is kept first), and Excel (CSV) exports: orders, items sold, daily totals, expenses, withdrawals, customers, stock, menu. |
 | **Receipt design** · طرح رسید | Six receipt designs for thermal printers, then every part can be shown, hidden, moved, resized, aligned and given its own font; add your own text, lines, space and a logo. Opened from Settings. |
-| **Settings** · تنظیمات | Language, calendar, Persian or Western digits, light/dark, shop and receipt details, 58/80 mm paper, tax, loyalty, owner PIN, backup and restore. |
+| **Settings** · تنظیمات | Language, calendar, Persian or Western digits, look (clear glass, dark or light), shop and receipt details, 58/80 mm paper, tax, loyalty, owner PIN, backup and restore. |
 
 An **owner PIN** (optional) locks Reports, Money, Settings and voiding orders.
 

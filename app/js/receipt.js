@@ -27,7 +27,7 @@
   let seq = 0;
   const bid = () => 'b' + Date.now().toString(36) + (seq++).toString(36);
   const block = (type, extra) => ({ id: bid(), type, on: true, align: '', size: 1, font: '', bold: false, ...(type === 'items' ? { en: true, unit: true } : {}), ...extra });
-  const defaults = preset => ({ v: 1, preset: preset || 'simple', base: 12.5, lh: 1.5, body: '', display: '', latin: '', lang: 'both', blocks: BASE.map(type => block(type)) });
+  const defaults = preset => ({ v: 1, preset: preset || 'noir', base: 12.5, lh: 1.5, body: '', display: '', latin: '', lang: 'both', blocks: BASE.map(type => block(type)) });
   /** The receipt settings, filled in where missing. */
   function get(settings) {
     const r = settings && settings.receipt;
