@@ -9,4 +9,9 @@ contextBridge.exposeInMainWorld('sensoNative', {
   read: (folder, name) => ipcRenderer.invoke('senso:read', folder, name),
   remove: (folder, name) => ipcRenderer.invoke('senso:remove', folder, name),
   openFolder: folder => ipcRenderer.invoke('senso:openFolder', folder),
+  place: () => ipcRenderer.invoke('senso:place'),
+  pickFolder: title => ipcRenderer.invoke('senso:pickFolder', title),
+  resetFolder: () => ipcRenderer.invoke('senso:resetFolder'),
+  saveAs: (name, text, title) => ipcRenderer.invoke('senso:saveAs', name, text, title),
+  openFile: title => ipcRenderer.invoke('senso:openFile', title),
 });

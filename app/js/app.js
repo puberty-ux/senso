@@ -109,18 +109,35 @@
   let backupT;
   const lastBackup = () => { try { return +localStorage.getItem('senso-last-backup') || 0; } catch (_) { return 0; } };
   const markBackup = () => { try { localStorage.setItem('senso-last-backup', String(Date.now())); } catch (_) { /* ignore */ } };
-  const backupName = () => `senso-backup-${today()}.json`;
+  // Each kind of backup has its own name, so the daily one never overwrites one you saved yourself.
+  const stamp = (d = new Date()) => { const p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}_${p(d.getHours())}-${p(d.getMinutes())}-${p(d.getSeconds())}`; };
+  const BK = {
+    manual: () => `senso-backup-${stamp()}.json`, // Save backup now (never deleted by the app)
+    auto: () => `senso-auto-${today()}.json`, // one per day, the last 30 kept
+    safety: () => `senso-safety-${stamp()}.json`, // made just before a restore or erase, the last 15 kept
+  };
+  const bkKind = n => (/^senso-auto-/.test(n) ? 'auto' : /^senso-safety-/.test(n) ? 'safety' : 'manual');
+  const bkTime = f => {
+    const m = /(\d{4})-(\d{2})-(\d{2})(?:_(\d{2})-(\d{2})(?:-(\d{2}))?)?/.exec(f.name || '');
+    const byName = m ? new Date(+m[1], +m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0), +(m[6] || 0)).getTime() : 0;
+    return (bkKind(f.name) !== 'auto' || !m) && byName ? byName : f.mtime || byName;
+  };
+  async function prune(kind, keep) {
+    const old = (await FS.list('Backups')).filter(f => bkKind(f.name) === kind && /\.json$/.test(f.name)).sort((a, b) => bkTime(b) - bkTime(a)).slice(keep);
+    for (const f of old) await FS.remove('Backups', f.name).catch(() => {});
+  }
+  async function autoBackupNow() {
+    if (DEMO || FS.kind === 'web' || S.settings.autoBackup === false) return;
+    try {
+      await FS.save('Backups', BK.auto(), C.exportJSON(S), 'application/json'); markBackup();
+      await prune('auto', 30);
+      if (U.tab === 'backup') loadBackups();
+    } catch (e) { console.warn('auto backup', e); }
+  }
   function scheduleBackup() {
     if (DEMO || FS.kind === 'web' || S.settings.autoBackup === false) return;
     clearTimeout(backupT);
-    backupT = setTimeout(async () => {
-      try {
-        await FS.save('Backups', backupName(), C.exportJSON(S), 'application/json'); markBackup();
-        const old = (await FS.list('Backups')).map(f => f.name).filter(n => /^senso-backup-\d{4}-\d{2}-\d{2}\.json$/.test(n)).sort().reverse().slice(30);
-        for (const n of old) await FS.remove('Backups', n).catch(() => {});
-        if (U.tab === 'backup') render();
-      } catch (e) { console.warn('auto backup', e); }
-    }, 5000);
+    backupT = setTimeout(autoBackupNow, 5000);
   }
 
   /* ---------- render ---------- */
@@ -141,6 +158,7 @@
     const langLbl = I.lang === 'fa' ? 'EN' : 'دری';
     $('#lang-btn').textContent = langLbl; $('#lang-btn-m').textContent = langLbl;
     $('#mname').textContent = I.lang === 'fa' ? (S.settings.shop.fa || S.settings.shop.name) : S.settings.shop.name;
+    const tkOld = document.querySelector('.tk-scroll'); const tkTop = tkOld ? tkOld.scrollTop : 0;
     const main = $('#main');
     main.classList.toggle('view', U.anim);
     main.innerHTML = dots(demoBanner() + (V[U.tab] || V.sell)());
@@ -151,6 +169,8 @@
     $('#ob-n').textContent = t('items_n', { n: I.n(n), c: n }); $('#ob-go').textContent = t('review_order');
     if (n) $('#ob-t').textContent = M(safePrice().total);
     if (U.sheet === 'ticket') { if (!U.cart.length) closeSheet(); else $('#sheet .sheet').innerHTML = dots(`<div class="sh"><h2>${t('new_order')}</h2><button class="x" data-act="close" aria-label="${t('close')}">×</button></div>${ticketBody()}`); }
+    const tkNew = document.querySelector('.tk-scroll');
+    if (tkNew) { tkNew.scrollTop = tkTop; const nl = tkNew.querySelector('.tl.new'); if (nl) { const top = nl.offsetTop - tkNew.offsetTop; if (top < tkNew.scrollTop || top + nl.offsetHeight > tkNew.scrollTop + tkNew.clientHeight) tkNew.scrollTop = top - 8; } }
     if (aid) { const el = document.getElementById(aid); if (el && el !== a) { el.focus(); if (sel != null) try { el.setSelectionRange(sel, sel); } catch (_) { /* not text */ } } }
   }
   function countUp(root) {
@@ -192,7 +212,7 @@
     const cust = o.customer && C.byId(S.customers, o.customer);
     const pays = [...S.settings.payMethods.map(x => [x.id, I.pick(x)]), ['credit', t('credit_short')]];
     const change = o.pay === 'cash' && C.num(o.received) > 0 ? C.num(o.received) - p.total : null;
-    return `<div class="tk-lines">${U.cart.map(c => {
+    return `<div class="tk-scroll"><div class="tk-lines">${U.cart.map(c => {
       const m = C.byId(S.menu, c.id) || { fa: '?', en: '?', price: 0 };
       return `<div class="tl${U.lastAdded === c.id ? ' new' : ''}"><div class="n"><b lang="fa">${esc(m.fa)}</b><small lang="en">${esc(m.en)} · ${I.n(m.price)} ${t('each')}</small></div><span></span>
         <div class="step"><button data-act="dec" data-id="${esc(c.id)}" aria-label="−">−</button><span>${I.n(c.qty)}</span><button data-act="inc" data-id="${esc(c.id)}" aria-label="+">+</button></div>
@@ -205,10 +225,11 @@
       <button class="btn sm" data-act="pickCustomer" style="justify-content:space-between;background:#fff;color:#24211C;border-color:#D8D0C1;width:100%">
         <span>${cust ? esc(cust.name) : t('no_customer')}</span><span style="opacity:.6">${cust ? `${t('has_points', { n: I.n(cust.points || 0) })}${cust.balance > 0 ? ` · ${t('owes')} ${I.n(cust.balance)}` : ''}` : t('pick_customer')}</span></button>
       ${cust && cust.points > 0 ? `<label class="f">${t('points_use')} (${I.n(cust.points)})<input id="o-pts" data-bind="pointsUse" inputmode="numeric" value="${esc(o.pointsUse)}" placeholder="${I.d(0)}"></label>` : ''}
-      <div class="pays">${pays.map(([id, l]) => `<button data-act="pay" data-id="${id}" aria-pressed="${o.pay === id}">${esc(l)}</button>`).join('')}</div>
-      ${o.pay === 'cash' ? `<label class="f">${t('received')}<input id="o-rec" data-bind="received" inputmode="decimal" value="${esc(o.received)}" placeholder="${I.n(p.total)}"></label><div class="quick">${quickCash(p.total).map(v => `<button data-act="cashQuick" data-id="${v}">${v === p.total ? t('exact_amt') : I.n(v)}</button>`).join('')}</div>` : ''}
       <label class="f">${t('note')}<input id="o-note" data-bind="note" value="${esc(o.note)}" autocomplete="off"></label>
-    </div>
+    </div></div>
+    <div class="tk-foot">
+    <div class="pays">${pays.map(([id, l]) => `<button data-act="pay" data-id="${id}" aria-pressed="${o.pay === id}">${esc(l)}</button>`).join('')}</div>
+    ${o.pay === 'cash' ? `<div class="cashrow"><input id="o-rec" data-bind="received" inputmode="decimal" value="${esc(o.received)}" placeholder="${t('received')}" aria-label="${t('received')}"><div class="quick">${quickCash(p.total).map(v => `<button data-act="cashQuick" data-id="${v}">${v === p.total ? t('exact_amt') : I.n(v)}</button>`).join('')}</div></div>` : ''}
     <div class="tk-tot">
       ${p.discount || p.pointsValue || p.tax ? `<div><span>${t('subtotal')}</span><span>${I.n(p.sub)}</span></div>` : ''}
       ${p.discount ? `<div><span>${t('discount')}</span><span>−${I.n(p.discount)}</span></div>` : ''}
@@ -218,7 +239,7 @@
       <div class="chg" id="tk-change" ${change === null ? 'hidden' : ''}><span>${t('change')}</span><span>${change === null ? '' : M(change)}</span></div>
     </div>
     <button class="charge" data-act="checkout">${t('complete')} <span class="num">${M(p.total)}</span></button>
-    <div class="tk-actions"><button class="linkbtn" data-act="hold">${t('hold')}</button><button class="linkbtn" data-act="clearcart">${t('clear_order')}</button></div>`;
+    <div class="tk-actions"><button class="linkbtn" data-act="hold">${t('hold')}</button><button class="linkbtn" data-act="clearcart">${t('clear_order')}</button></div></div>`;
   }
   function quickCash(total) {
     const out = [total];
@@ -634,17 +655,18 @@
       <label class="f">${t('owner_pin')}<input id="st-pin" inputmode="numeric" type="password" autocomplete="new-password" value="${esc(s.ownerPin)}" maxlength="8"></label><p class="hint">${t('pin_hint')}</p>
       <button class="btn go" data-act="saveMore">${t('save')}</button></div></div>
     <div class="card"><h3>${t('data')}</h3><p class="hint">${t('backup_hint')}</p><button class="btn go" data-act="tab" data-id="backup">${svg('backup')}${t('nav_backup')}</button>
-      <p class="hint" style="margin-top:12px">Senso Bar 2.1 · ${FS.kind === 'win' ? 'Windows' : FS.kind === 'android' ? 'Android' : 'Web'}</p></div></div></div>`;
+      <p class="hint" style="margin-top:12px">Senso Bar 2.2 · ${FS.kind === 'win' ? 'Windows' : FS.kind === 'android' ? 'Android' : 'Web'}</p></div></div></div>`;
   };
 
   /* ---------- BACKUP & EXPORT ---------- */
   async function loadBackups() {
     U.backups = null;
-    try { U.where = await FS.where(); U.backups = FS.kind === 'web' ? [] : (await FS.list('Backups')).sort((a, b) => (a.name < b.name ? 1 : -1)); }
+    try { U.place = await FS.place(); U.backups = FS.kind === 'web' ? [] : (await FS.list('Backups')).filter(f => /\.json$/i.test(f.name)).sort((a, b) => bkTime(b) - bkTime(a)); }
     catch (_) { U.backups = []; }
     if (U.tab === 'backup') render();
   }
-  const fileDate = n => { const m = /(\d{4}-\d{2}-\d{2})/.exec(n); return m ? fmtDay(m[1]) : n; };
+  const fileWhen = f => { const at = bkTime(f); return at ? `${fmtDay(C.dayKey(at))} · ${fmtTime(at)}` : t('unknown_date'); };
+  const KIND_PILL = { auto: 'mute', manual: 'gold', safety: 'info' };
   const kb = b => (b ? (b > 1048576 ? `${I.q(b / 1048576)} MB` : `${I.n(Math.max(1, b / 1024))} KB`) : '');
   const EXPORTS = ['orders_all', 'orders_month', 'items', 'daily', 'expenses', 'withdrawals', 'customers', 'stock', 'menu'];
   V.backup = () => {
@@ -653,29 +675,71 @@
     const auto = S.settings.autoBackup !== false;
     const size = C.exportJSON(S).length;
     const list = U.backups || [];
+    const pl = U.place || { label: '…' };
+    const web = FS.kind === 'web';
+    const restoreBtn = FS.canOpenFile
+      ? `<button class="btn go" data-act="restoreFile">${svg('upload')}${t('restore_file')}</button>`
+      : `<label class="btn go" style="cursor:pointer">${svg('upload')}${t('restore_file')}<input type="file" id="restore-file" accept=".json,application/json,text/plain" data-change="restore" hidden></label>`;
     return `<div class="head"><div><h1>${t('backup_title')}</h1><p class="sub">${t('data_counts', { o: I.n(S.orders.length), c: I.n(S.customers.length), m: I.n(S.menu.length) })} · ${kb(size)}</p></div></div>
-    <div class="${FS.kind === 'web' ? 'stack' : 'grid2'}">
+    <div class="grid2">
       <div class="card bk-hero"><div class="bk-icon">${svg('backup')}</div>
         <h3>${t('backup_safe')}</h3>
-        <p class="hint">${FS.kind === 'web' ? t('web_backup_hint') : `${t('saved_in')}: <b dir="ltr">${esc(U.where || '…')}</b>`}</p>
         <div class="bk-last"><span>${t('last_backup')}</span><b>${last ? `${shortDay(C.dayKey(last))} ${fmtTime(last)}` : t('never')}</b></div>
         <div class="actions"><button class="btn go" data-act="backupNow">${svg('download')}${t('backup_now')}</button>
-          ${FS.canShare ? `<button class="btn" data-act="shareBackup">${svg('share')}${t('share_backup')}</button>` : ''}
-          ${FS.canOpenFolder ? `<button class="btn" data-act="openFolder" data-id="Backups">${svg('folder')}${t('open_folder')}</button>` : ''}</div>
+          ${FS.canSaveAs ? `<button class="btn" data-act="saveCopy">${svg('file')}${t('save_copy')}</button>` : ''}
+          ${FS.canShare ? `<button class="btn" data-act="shareBackup">${svg('share')}${t('share_backup')}</button>` : ''}</div>
         ${FS.canShare ? `<p class="hint">${t('android_share_hint')}</p>` : ''}
-        ${FS.kind !== 'web' ? `<label class="ck" style="margin-top:6px"><input type="checkbox" data-act="toggleAuto" ${auto ? 'checked' : ''}> ${t('auto_daily')}</label>` : ''}
-        <label class="btn quiet" style="cursor:pointer;margin-top:4px">${svg('upload')}${t('restore')}<input type="file" id="restore-file" accept=".json,application/json" data-change="restore" hidden></label>
-        <p class="hint">${t('restore_warn')}</p></div>
-      ${FS.kind === 'web' ? '' : `<div class="card"><h3>${t('saved_backups')}</h3>
-        ${U.backups === null ? `<p class="muted">…</p>` : list.length ? `<div class="list" style="margin-top:10px">${list.slice(0, 40).map(f => `<div class="er"><div><b>${esc(fileDate(f.name))}</b><small dir="ltr">${esc(f.name)} · ${kb(f.size)}</small></div>
-          <span class="row" style="gap:6px">${FS.canShare ? `<button class="icon-btn" data-act="shareSaved" data-id="${esc(f.name)}" aria-label="${t('share')}">${svg('share')}</button>` : ''}<button class="btn sm" data-act="restoreSaved" data-id="${esc(f.name)}">${t('restore_this')}</button></span>
-          <button class="x" data-act="delSaved" data-id="${esc(f.name)}" aria-label="${t('delete')}">×</button></div>`).join('')}</div>` : `<div style="margin-top:10px">${empty(t('no_backups'), '')}</div>`}</div>`}
+        ${!web ? `<label class="ck" style="margin-top:6px"><input type="checkbox" data-act="toggleAuto" ${auto ? 'checked' : ''}> ${t('auto_daily')}</label>` : ''}</div>
+      <div class="stack">
+        <div class="card bk-place"><h3>${t('backup_folder')}</h3>
+          <div class="bk-path"><span class="xi">${svg('folder')}</span><div><small>${web ? '' : pl.custom && !pl.missing ? t('folder_chosen') : t('folder_default')}</small><b dir="ltr">${esc(pl.label)}</b></div></div>
+          ${pl.missing ? `<p class="hint warn-text">${t('folder_missing')}</p>` : ''}
+          <p class="hint">${web ? t('folder_web') : t('folder_hint')}</p>
+          ${web ? '' : `<div class="actions">${FS.canPick ? `<button class="btn go" data-act="pickFolder">${svg('folder')}${t('choose_folder')}</button>` : ''}
+            ${FS.canOpenFolder ? `<button class="btn" data-act="openFolder" data-id="Backups">${svg('folder')}${t('open_folder')}</button>` : ''}
+            ${pl.custom ? `<button class="btn quiet" data-act="resetFolder">${t('default_folder')}</button>` : ''}</div>`}</div>
+        <div class="card"><h3>${t('restore_card')}</h3><p class="hint">${t('restore_hint')}</p><div class="actions">${restoreBtn}</div></div>
+      </div>
     </div>
+    ${web ? '' : `<div class="card" style="margin-top:18px"><h3>${t('saved_backups')}</h3>
+      ${U.backups === null ? `<p class="muted">…</p>` : list.length ? `<div class="list" style="margin-top:10px">${list.slice(0, 60).map(f => { const k = bkKind(f.name); return `<div class="er"><div><b>${fileWhen(f)} <span class="pill ${KIND_PILL[k]}">${t('kind_' + k)}</span></b><small dir="ltr">${esc(f.name)}${f.size ? ` · ${kb(f.size)}` : ''}</small></div>
+        <span class="row" style="gap:6px">${FS.canShare ? `<button class="icon-btn" data-act="shareSaved" data-id="${esc(f.name)}" aria-label="${t('share')}">${svg('share')}</button>` : ''}<button class="btn sm" data-act="restoreSaved" data-id="${esc(f.name)}">${t('restore_this')}</button></span>
+        <button class="x" data-act="delSaved" data-id="${esc(f.name)}" aria-label="${t('delete')}">×</button></div>`; }).join('')}</div>` : `<div style="margin-top:10px">${empty(t('no_backups'), '')}</div>`}</div>`}
     <div class="card" style="margin-top:18px"><div class="row" style="justify-content:space-between"><div><h3>${t('exports')}</h3><p class="hint" style="margin:2px 0 0">${t('exports_hint')}</p></div>${FS.canOpenFolder ? `<button class="btn sm" data-act="openFolder" data-id="Exports">${svg('folder')}${t('open_folder')}</button>` : ''}</div>
       <div class="exports">${EXPORTS.map(k => `<div class="xrow"><span class="xi">${svg('file')}</span><b>${t('exp_' + k)}</b>
         <span class="row" style="gap:6px">${FS.canShare ? `<button class="icon-btn" data-act="exportShare" data-id="${k}" aria-label="${t('share')}">${svg('share')}</button>` : ''}<button class="btn sm" data-act="exportSave" data-id="${k}">${svg('download')}CSV</button></span></div>`).join('')}</div></div>
     <div class="card" style="margin-top:18px"><button class="btn danger quiet" data-act="eraseAll">${t('reset_all')}</button><p class="hint" style="margin-top:6px">${t('erase_warn')}</p></div>`;
   };
+  /* Restoring: read the file, show what's in it, keep a safety copy, then replace. */
+  const latest = list => list.reduce((m, o) => Math.max(m, o.at || 0), 0);
+  async function askRestore(getText, label) {
+    let text;
+    try { text = await getText(); } catch (e) { toast(t('restore_failed') + String(e && e.message || e), true); return; }
+    if (text == null) return;
+    let s, made = '';
+    try { s = C.importJSON(text); made = C.backupInfo(text).exported; } catch (_) { toast(t('not_backup'), true); return; }
+    U.pendingRestore = { s, force: false };
+    const now = { o: S.orders.length, c: S.customers.length, m: S.menu.length, l: latest(S.orders) };
+    const bk = { o: s.orders.length, c: s.customers.length, m: s.menu.length, l: latest(s.orders) };
+    const when = at => (at ? `${shortDay(C.dayKey(at))} ${fmtTime(at)}` : '—');
+    const madeAt = made ? Date.parse(made) : 0;
+    const row = (k, a, b) => `<tr><th>${k}</th><td>${a}</td><td>${b}</td></tr>`;
+    const native = !DEMO && FS.kind !== 'web';
+    openSheet('restore', `<div class="sh"><h2>${t('restore_title')}</h2><button class="x" data-act="close" aria-label="${t('close')}">×</button></div>
+      <p class="hint" dir="ltr" style="margin:0 0 4px;word-break:break-all">${esc(label || '')}</p>
+      ${madeAt ? `<div class="bk-last"><span>${t('bk_made')}</span><b>${fmtDay(C.dayKey(madeAt))} · ${fmtTime(madeAt)}</b></div>` : ''}
+      <table class="rs-table"><thead><tr><th></th><th>${t('in_backup')}</th><th>${t('on_device')}</th></tr></thead><tbody>
+        ${row(t('nav_orders'), I.n(bk.o), I.n(now.o))}${row(t('nav_customers'), I.n(bk.c), I.n(now.c))}${row(t('nav_menu'), I.n(bk.m), I.n(now.m))}${row(t('last_sale'), when(bk.l), when(now.l))}
+      </tbody></table>
+      ${bk.o === now.o && bk.l === now.l ? `<p class="hint info-text">${t('same_data')}</p>` : ''}
+      <p class="hint">${native ? t('safety_note') : t('safety_note_web')}</p>
+      <div class="actions" style="margin-top:6px"><button class="btn go" data-act="restoreGo">${svg('upload')}${t('restore_go')}</button><button class="btn quiet" data-act="close">${t('cancel')}</button></div>`);
+  }
+  async function safetyCopy() {
+    if (DEMO || FS.kind === 'web') return;
+    await FS.save('Backups', BK.safety(), C.exportJSON(S), 'application/json');
+    prune('safety', 15).catch(() => {});
+  }
   function buildExport(kind) {
     const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const csv = rows => '\ufeff' + rows.map(r => r.map(q).join(',')).join('\r\n');
@@ -993,21 +1057,46 @@
     saveMore: () => setSettings({ pointsPer100: Math.max(0, C.num(val('st-pp'))), pointValue: Math.max(0, C.num(val('st-pv'))), openingCash: Math.max(0, C.num(val('st-open'))), ownerPin: C.ascii(val('st-pin')).replace(/\D/g, '').slice(0, 8) }, t('saved')).then(() => { U.unlocked = true; }),
     lockNow: () => { U.unlocked = false; go('sell'); },
     backup: () => ACT.backupNow(),
-    backupNow: async () => { const w = await saveFile(backupName(), C.exportJSON(S), 'application/json', 'Backups'); if (w) { markBackup(); loadBackups(); } },
-    shareBackup: () => FS.share(backupName(), C.exportJSON(S), t('share_backup')).catch(e => toast(String(e.message || e), true)),
+    backupNow: async () => { const w = await saveFile(BK.manual(), C.exportJSON(S), 'application/json', 'Backups'); if (w) { markBackup(); loadBackups(); } },
+    saveCopy: async () => {
+      try { const w = await FS.saveAs(BK.manual(), C.exportJSON(S), 'application/json', t('save_copy')); if (w) { markBackup(); toast(t('saved_to', { w })); render(); } }
+      catch (e) { toast(t('save_failed') + ' ' + String(e && e.message || e), true); }
+    },
+    shareBackup: () => FS.share(BK.manual(), C.exportJSON(S), t('share_backup')).catch(e => toast(String(e.message || e), true)),
+    pickFolder: async () => {
+      try { const w = await FS.pickFolder(t('choose_folder')); if (!w) return; toast(t('folder_set', { w })); await loadBackups(); autoBackupNow(); }
+      catch (e) { console.warn(e); toast(t('folder_failed'), true); }
+    },
+    resetFolder: async () => { try { const w = await FS.resetFolder(); toast(t('folder_set', { w })); loadBackups(); autoBackupNow(); } catch (e) { toast(String(e.message || e), true); } },
+    restoreFile: async () => {
+      let r; try { r = await FS.openFile(t('restore_file')); } catch (e) { toast(t('restore_failed') + String(e && e.message || e), true); return; }
+      if (r) askRestore(async () => r.data, r.name);
+    },
+    restoreGo: async (id, el) => {
+      const p = U.pendingRestore; if (!p) return;
+      el.disabled = true;
+      if (!p.force) {
+        try { await safetyCopy(); }
+        catch (e) { console.warn(e); p.force = true; el.disabled = false; el.textContent = t('restore_anyway'); el.classList.add('danger'); toast(t('safety_failed'), true); return; }
+      }
+      try {
+        clearTimeout(backupT);
+        if (db) { await C.wipeAndLoad(db, p.s); S = (await C.loadAll(db)).state; } else S = p.s; // show exactly what was stored
+      } catch (e) { el.disabled = false; toast(t('restore_failed') + String(e && e.message || e), true); return; }
+      U.pendingRestore = null; U.cart = []; U.ord = blankOrder(); U.backups = undefined;
+      applyLook(); go('sell'); toast(t('restored_n', { o: I.n(S.orders.length), c: I.n(S.customers.length) }));
+      scheduleBackup();
+    },
     openFolder: id => FS.openFolder(id).catch(e => toast(String(e.message || e), true)),
     toggleAuto: (id, el) => setSettings({ autoBackup: el.checked }, t('saved')),
     shareSaved: async id => { try { FS.share(id, await FS.read('Backups', id), t('share_backup')); } catch (e) { toast(String(e.message || e), true); } },
-    restoreSaved: (id, el) => armed(el, async () => {
-      try { const s = C.importJSON(await FS.read('Backups', id)); await C.wipeAndLoad(db, s); S = s; applyLook(); toast(t('restored')); go('sell'); }
-      catch (_) { toast(t('not_backup'), true); }
-    }),
+    restoreSaved: id => askRestore(() => FS.read('Backups', id), id),
     delSaved: (id, el) => armed(el, async () => { await FS.remove('Backups', id).catch(() => {}); loadBackups(); }),
     exportSave: id => { const f = buildExport(id); saveFile(f.name, f.text, 'text/csv'); },
     exportShare: id => { const f = buildExport(id); FS.share(f.name, f.text, t('exp_' + id)).catch(e => toast(String(e.message || e), true)); },
     rmPhoto: () => { syncItem(); U.edit.obj.photo = ''; $('#e-photo').innerHTML = pic(U.edit.obj); },
     demoReset: (id, el) => armed(el, async () => { S = window.SensoDemo.build(C, SEED, { lang: S.settings.lang }); if (db) await C.wipeAndLoad(db, S); U.cart = []; U.ord = blankOrder(); applyLook(); toast(t('demo_restarted')); go('sell'); }),
-    eraseAll: (id, el) => armed(el, async () => { const fresh = seedState(); fresh.settings = { ...fresh.settings, lang: S.settings.lang, digits: S.settings.digits, calendar: S.settings.calendar, theme: S.settings.theme, shop: S.settings.shop }; await C.wipeAndLoad(db, fresh); S = fresh; U.cart = []; U.ord = blankOrder(); toast(t('deleted')); go('sell'); }),
+    eraseAll: (id, el) => armed(el, async () => { await safetyCopy().catch(e => console.warn(e)); const fresh = seedState(); fresh.settings = { ...fresh.settings, lang: S.settings.lang, digits: S.settings.digits, calendar: S.settings.calendar, theme: S.settings.theme, shop: S.settings.shop }; await C.wipeAndLoad(db, fresh); S = fresh; U.cart = []; U.ord = blankOrder(); toast(t('deleted')); go('sell'); }),
   };
   function pickRows(list) {
     return list.length ? list.slice(0, 50).map(c => `<button class="orow" data-act="setCustomer" data-id="${esc(c.id)}"><span class="avatar" style="--c:${hue(c.name)};width:38px;height:38px;font-size:15px">${esc(initials(c.name))}</span><span class="what"><div>${esc(c.name)}</div><small>${esc(I.d(c.phone || ''))} ${t('has_points', { n: I.n(c.points || 0) })}</small></span><span class="tot">${c.balance > 0 ? `<span class="pill bad">${M(c.balance)}</span>` : ''}</span></button>`).join('') : `<div style="padding:16px" class="muted">${t('no_customers')}</div>`;
@@ -1044,9 +1133,8 @@
     rIng: el => { const i = C.byId(S.ings, el.value); const u = document.getElementById('r-u-' + el.dataset.id); if (u) u.textContent = i ? unitName(i.unit) : ''; },
     restore: async el => {
       const f = el.files && el.files[0]; if (!f) return;
-      try { const s = C.importJSON(await f.text()); await C.wipeAndLoad(db, s); S = s; applyLook(); toast(t('restored')); go('sell'); }
-      catch (_) { toast(t('not_backup'), true); }
       el.value = '';
+      askRestore(() => f.text(), f.name);
     },
   };
   document.addEventListener('click', e => {

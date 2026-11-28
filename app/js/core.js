@@ -362,8 +362,10 @@
     tx.oncomplete = () => res(); tx.onerror = () => rej(tx.error);
   });
   C.exportJSON = state => JSON.stringify({ format: 'senso-js/1', exported: new Date().toISOString(), ...state });
+  const parseBackup = text => JSON.parse(String(text).replace(/^\uFEFF/, '').trim()); // some apps add a BOM when passing files on
+  C.backupInfo = text => { const j = parseBackup(text); return { format: j.format || '', exported: j.exported || '' }; };
   C.importJSON = text => {
-    const j = JSON.parse(text);
+    const j = parseBackup(text);
     if (!j || !Array.isArray(j.menu) || !Array.isArray(j.orders)) throw new Error('not_backup');
     const s = C.emptyState();
     s.settings = C.mergeSettings(j.settings); if (Array.isArray(j.cats)) s.cats = j.cats;

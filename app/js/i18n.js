@@ -125,6 +125,28 @@
     android_share_hint: ['Send a copy to WhatsApp, Telegram, Google Drive or your computer.', 'یک کاپی به واتس‌اپ، تلگرام، گوگل درایو یا کمپیوتر بفرستید.'],
     data_counts: ['{o} orders · {c} customers · {m} menu items', '{o} سفارش · {c} مشتری · {m} جنس'],
     choose_photo: ['Choose photo', 'انتخاب عکس'], remove_photo: ['Remove photo', 'حذف عکس'],
+    // backup folder and restore (v2.2)
+    backup_folder: ['Where backups are saved', 'جای ذخیره پشتیبان'], choose_folder: ['Choose folder', 'انتخاب پوشه'],
+    default_folder: ['Use the default folder', 'پوشه پیش‌فرض'], folder_chosen: ['Folder you chose', 'پوشه انتخابی شما'], folder_default: ['Default folder', 'پوشه پیش‌فرض'],
+    folder_hint: ['Choose a flash drive, memory card or another drive, so a copy is safe even if this device breaks. Daily backups, your own backups and exports all go there.', 'یک فلش، کارت حافظه یا درایو دیگر انتخاب کنید تا اگر این دستگاه خراب شد هم کاپی بماند. پشتیبان روزانه، پشتیبان دستی و خروجی‌ها همه آنجا ذخیره می‌شوند.'],
+    folder_set: ['Backups now go to {w}', 'پشتیبان‌ها حالا در {w} ذخیره می‌شوند'],
+    folder_missing: ["The folder you chose isn't there (is the flash drive plugged in?). Saving in the default folder until it's back.", 'پوشه انتخابی پیدا نشد (فلش وصل است؟). تا وقتی برگردد، در پوشه پیش‌فرض ذخیره می‌شود.'],
+    folder_web: ['In the browser, files go to your Downloads folder. The Windows and Android apps let you choose a folder.', 'در مرورگر، فایل‌ها به پوشه Downloads می‌روند. در برنامه ویندوز و اندروید می‌توانید پوشه انتخاب کنید.'],
+    folder_failed: ["Can't save in that folder. Choose another one.", 'در این پوشه ذخیره نمی‌شود. پوشه دیگری انتخاب کنید.'],
+    save_copy: ['Save a copy to…', 'ذخیره کاپی در…'], restore_file: ['Restore from a file…', 'بازگرداندن از فایل…'],
+    restore_card: ['Bring back a backup', 'بازگرداندن پشتیبان'],
+    restore_hint: ['Choose a backup file from this device, a flash drive, WhatsApp or Telegram downloads. You see what is in it before anything changes.', 'یک فایل پشتیبان از این دستگاه، فلش، یا دانلودهای واتس‌اپ و تلگرام انتخاب کنید. پیش از هر تغییر، محتوای آن را می‌بینید.'],
+    restore_title: ['Restore this backup?', 'این پشتیبان بازگردانده شود؟'], bk_made: ['Backup made', 'زمان پشتیبان'],
+    in_backup: ['In the backup', 'در پشتیبان'], on_device: ['On this device now', 'الان روی دستگاه'], last_sale: ['Last sale', 'آخرین فروش'],
+    same_data: ['This backup has the same sales as this device has now, so restoring it changes little.', 'این پشتیبان همان فروش‌های فعلی دستگاه را دارد، پس بازگرداندن آن تغییر زیادی نمی‌دهد.'],
+    safety_note: ['Your current data is saved as a safety copy first, so you can go back.', 'اول معلومات فعلی به عنوان کاپی احتیاطی ذخیره می‌شود تا بتوانید برگردید.'],
+    safety_note_web: ['Everything on this device is replaced. Save a backup first if you may need today’s data.', 'همه معلومات این دستگاه عوض می‌شود. اگر معلومات امروز را لازم دارید، اول پشتیبان بگیرید.'],
+    restore_go: ['Restore this backup', 'بازگرداندن این پشتیبان'], restore_anyway: ['Restore without a safety copy', 'بازگرداندن بدون کاپی احتیاطی'],
+    safety_failed: ["Couldn't save a safety copy, so nothing changed yet.", 'کاپی احتیاطی ذخیره نشد، پس هنوز چیزی تغییر نکرد.'],
+    restored_n: ['Backup restored: {o} orders, {c} customers', 'پشتیبان بازگردانده شد: {o} سفارش، {c} مشتری'],
+    restore_failed: ["Couldn't restore: ", 'بازگردانده نشد: '], reading: ['Reading…', 'در حال خواندن…'],
+    kind_auto: ['Daily', 'روزانه'], kind_manual: ['Yours', 'دستی'], kind_safety: ['Safety copy', 'کاپی احتیاطی'],
+    unknown_date: ['Date unknown', 'تاریخ نامعلوم'],
   };
   const I = { lang: 'fa', digits: 'fa' };
   I.t = (k, vars) => {

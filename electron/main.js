@@ -1,6 +1,6 @@
 // Senso Bar for Windows: wraps the offline app in its own window, prints
-// receipts, and saves backups and exports in Documents\Senso Bar.
-const { app, BrowserWindow, ipcMain, shell, Menu } = require('electron');
+// receipts, and saves backups and exports in Documents\Senso Bar or a folder the owner picks.
+const { app, BrowserWindow, ipcMain, shell, Menu, dialog } = require('electron');
 const path = require('path');
 const fs = require('fs');
 
@@ -8,7 +8,12 @@ if (!app.requestSingleInstanceLock()) app.quit();
 
 let win = null;
 const FOLDERS = ['Backups', 'Exports'];
-const base = () => path.join(app.getPath('documents'), 'Senso Bar');
+const defaultBase = () => path.join(app.getPath('documents'), 'Senso Bar');
+// The owner can pick another folder (a second drive, a USB stick, a synced folder).
+const configFile = () => path.join(app.getPath('userData'), 'config.json');
+function readConfig() { try { return JSON.parse(fs.readFileSync(configFile(), 'utf8')) || {}; } catch (_) { return {}; } }
+function writeConfig(c) { fs.mkdirSync(path.dirname(configFile()), { recursive: true }); fs.writeFileSync(configFile(), JSON.stringify(c, null, 2)); }
+const base = () => { const d = readConfig().dataDir; return d && fs.existsSync(d) ? d : defaultBase(); };
 function folderPath(folder) {
   if (!FOLDERS.includes(folder)) throw new Error('Unknown folder');
   return path.join(base(), folder);
@@ -44,6 +49,30 @@ ipcMain.handle('senso:print', (event, opts) => new Promise(resolve => {
   event.sender.print({ silent: !!(opts && opts.silent), printBackground: true, margins: { marginType: 'none' } }, (ok, reason) => resolve({ ok, reason }));
 }));
 ipcMain.handle('senso:where', () => base());
+ipcMain.handle('senso:place', () => { const d = readConfig().dataDir; return { dir: base(), custom: !!d, missing: !!d && !fs.existsSync(d), fallback: defaultBase() }; });
+ipcMain.handle('senso:pickFolder', async (_e, title) => {
+  const r = await dialog.showOpenDialog(win, { title: title || 'Senso Bar', defaultPath: base(), properties: ['openDirectory', 'createDirectory', 'promptToCreate'] });
+  if (r.canceled || !r.filePaths[0]) return null;
+  const dir = r.filePaths[0];
+  await fs.promises.mkdir(path.join(dir, 'Backups'), { recursive: true }); // fails here, not later, if the folder is read-only
+  const c = readConfig(); c.dataDir = dir; writeConfig(c);
+  return dir;
+});
+ipcMain.handle('senso:resetFolder', () => { const c = readConfig(); delete c.dataDir; writeConfig(c); return base(); });
+ipcMain.handle('senso:saveAs', async (_e, name, text, title) => {
+  if (typeof text !== 'string') throw new Error('Nothing to save');
+  const r = await dialog.showSaveDialog(win, { title: title || 'Senso Bar', defaultPath: path.join(app.getPath('documents'), path.basename(String(name))), filters: [{ name: 'Senso Bar', extensions: [path.extname(String(name)).slice(1) || 'json'] }, { name: '*', extensions: ['*'] }] });
+  if (r.canceled || !r.filePath) return null;
+  await fs.promises.writeFile(r.filePath, text, 'utf8');
+  return r.filePath;
+});
+ipcMain.handle('senso:openFile', async (_e, title) => {
+  const r = await dialog.showOpenDialog(win, { title: title || 'Senso Bar', defaultPath: path.join(base(), 'Backups'), properties: ['openFile'], filters: [{ name: 'Senso Bar backup', extensions: ['json'] }, { name: '*', extensions: ['*'] }] });
+  if (r.canceled || !r.filePaths[0]) return null;
+  const st = await fs.promises.stat(r.filePaths[0]);
+  if (st.size > 300 * 1024 * 1024) throw new Error('File too large');
+  return { name: path.basename(r.filePaths[0]), data: await fs.promises.readFile(r.filePaths[0], 'utf8') };
+});
 ipcMain.handle('senso:saveTo', async (_e, folder, name, text) => {
   if (typeof text !== 'string' || text.length > 300 * 1024 * 1024) throw new Error('File too large');
   const file = filePath(folder, name);
